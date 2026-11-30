@@ -1,6 +1,6 @@
 # Story 1.3: One-command Docker startup and CI pipeline
 
-Status: ready-for-dev
+Status: review
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -29,19 +29,19 @@ so that I can run the API with zero manual steps and trust that main is green.
 
 ## Tasks / Subtasks
 
-- [ ] **T1. `.dockerignore`** (AC: 2)
-- [ ] **T2. `Dockerfile`** (AC: 1, 4) — two stages, see *Dockerfile*.
-- [ ] **T3. `docker-compose.yml`** (AC: 1, 3, 4) — see *docker-compose.yml*.
-- [ ] **T4. `.github/workflows/ci.yml`** (AC: 5) — see *CI workflow*.
-- [ ] **T5. Verify** (AC: 1, 4, 6)
-  - [ ] `npm run build && npm run lint && npm run typecheck && npm test` green.
-  - [ ] Fresh-state run: `docker compose down -v && docker compose up --build -d`, then `curl -i localhost:3000/health` → `200`, body `info.database.status = "up"`; `docker compose logs api` shows JSON log lines (not the colored dev format).
-  - [ ] Migrations ran: `docker compose exec db psql -U postgres -d workout_tracking -c '\dt workout.*'` lists `migrations`.
-  - [ ] Non-root: `docker compose exec api id -u` → not `0`.
-  - [ ] Prod deps only: `docker compose exec api ls node_modules/.bin` has no `jest`, `ts-node`, `nest`.
-  - [ ] Shutdown: `time docker compose stop api` returns in ~1–2 s; `docker inspect -f '{{.State.ExitCode}}' <api container>` → `143`.
-  - [ ] Restart `docker compose up -d` on the existing volume → still `200` (migrations idempotent, data kept).
-  - [ ] CI: cannot be run locally; check the YAML carefully and note in completion notes that the first real run happens when the author pushes. Do **not** push.
+- [x] **T1. `.dockerignore`** (AC: 2)
+- [x] **T2. `Dockerfile`** (AC: 1, 4) — two stages, see *Dockerfile*.
+- [x] **T3. `docker-compose.yml`** (AC: 1, 3, 4) — see *docker-compose.yml*.
+- [x] **T4. `.github/workflows/ci.yml`** (AC: 5) — see *CI workflow*.
+- [x] **T5. Verify** (AC: 1, 4, 6)
+  - [x] `npm run build && npm run lint && npm run typecheck && npm test` green.
+  - [x] Fresh-state run: `docker compose down -v && docker compose up --build -d`, then `curl -i localhost:3000/health` → `200`, body `info.database.status = "up"`; `docker compose logs api` shows JSON log lines (not the colored dev format).
+  - [x] Migrations ran: `docker compose exec db psql -U postgres -d workout_tracking -c '\dt workout.*'` lists `migrations`.
+  - [x] Non-root: `docker compose exec api id -u` → not `0`.
+  - [x] Prod deps only: `docker compose exec api ls node_modules/.bin` has no `jest`, `ts-node`, `nest`.
+  - [x] Shutdown: `time docker compose stop api` returns in ~1–2 s; `docker inspect -f '{{.State.ExitCode}}' <api container>` → `143`.
+  - [x] Restart `docker compose up -d` on the existing volume → still `200` (migrations idempotent, data kept).
+  - [x] CI: cannot be run locally; check the YAML carefully and note in completion notes that the first real run happens when the author pushes. Do **not** push.
 
 ## Dev Notes
 
@@ -267,12 +267,32 @@ jobs:
 
 ### Agent Model Used
 
-{{agent_model_name_version}}
+Claude Opus 5.5 (claude-opus-5-5)
 
 ### Debug Log References
+
+- First Docker run: `docker compose stop api` exited cleanly in 0.35 s but with exit code `0`, not `143`. Cause: Node was PID 1, and Linux drops signals sent to PID 1 unless a handler is installed. Nest removes its SIGTERM handler and re-raises the signal (`process.kill(process.pid, signal)`), so that second SIGTERM was ignored and Node exited 0 once the event loop drained. The same image run with `docker run --init` exited `143`. Fixed with `init: true` on `api` (approved by the author; this overrides the Dev Notes line that ruled out `init: true`).
+- First Docker run: `node_modules/.bin` contained `ts-node` (and `tsc`). typeorm declares `ts-node` as an optional peer, so the lockfile marks it `devOptional`, and `npm ci --omit=dev` keeps devOptional packages. Fixed with `npm ci --omit=dev --omit=optional` in the runtime stage (approved by the author). A side-by-side install showed this also drops `typescript`, `pg-cloudflare` (Cloudflare Workers only) and `protobufjs`/`long`/`lodash.camelcase` (optional gRPC path). None of them are used at runtime.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- Added `.dockerignore`, `Dockerfile`, `docker-compose.yml` and `.github/workflows/ci.yml` as written in Dev Notes, with two changes the author approved: `init: true` on `api` and `--omit=optional` on the runtime `npm ci` (see Debug Log). No changes under `src/` and no new deps, scripts or env vars.
+- T5 checklist results (all pass): build/lint/typecheck green; unit 6/6 and e2e 3/3 pass. Fresh `down -v && up --build -d` → `GET /health` 200 with `database.status = "up"` and JSON logs. `workout.migrations` exists; `id -u` = 1000; no `jest`/`ts-node`/`nest`/`tsc` in `node_modules/.bin`; `docker compose stop api` takes ~0.3 s with exit code `143`. Restart on the existing volume → 200. The image contains only `dist`, `node_modules` and `package*.json` (no `.env`).
+- In-flight request draining (AC 4) relies on the existing Nest shutdown sequence described in Dev Notes (`httpServer.close()` runs before the DataSource is destroyed). There is no slow endpoint yet, so it was not exercised with a live long-running request.
+- CI cannot run locally. `ci.yml` parses as valid YAML and the steps are in AC 5 order. The first real run happens when the author pushes; nothing was pushed or committed.
+- Forward note for Story 2.1: with `init: true`, docker-init sends SIGTERM only to its direct child. Keep `exec` when adding the seed (`sh -c "node dist/scripts/seed-exercises.js && exec node dist/main.js"`) so Node, not `sh`, receives the signal.
+- In my environment `docker compose up` worked with `DB_PORT=5432` from the local `.env`, since 5432 was free at the time. If it is taken again, set `DB_PORT=55432` in `.env`.
 
 ### File List
+
+- `.dockerignore` (new)
+- `Dockerfile` (new)
+- `docker-compose.yml` (new)
+- `.github/workflows/ci.yml` (new)
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified)
+- `_bmad-output/implementation-artifacts/1-3-one-command-docker-startup-and-ci-pipeline.md` (modified)
+
+## Change Log
+
+- 2026-12-01: Implemented Story 1.3. Added Docker image, compose stack and CI workflow. Deviations from the Dev Notes approved by the author: `init: true` for exit code 143, and `--omit=optional` to keep ts-node/typescript out of the image.
