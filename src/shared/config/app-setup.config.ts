@@ -4,13 +4,13 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import compression from 'compression';
 import helmet from 'helmet';
 import { buildCorsOptions } from '~shared/config/cors.config';
-import { EnvironmentVariables } from '~shared/config/environment-variables';
+import { EnvironmentVariablesValidation } from '~shared/validations/environment-variables.validation';
 import { createWinstonLogger, requestLoggerMiddleware } from '~shared/config/logger.config';
 import { setupSwagger } from '~shared/config/swagger.config';
-import { validationExceptionFactory } from '~shared/validation/validation-exception.factory';
+import { validationExceptionFactory } from '~shared/validations/validation-exception.factory';
 
 export function configureApp(app: NestExpressApplication): void {
-    const config = app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
+    const config = app.get<ConfigService<EnvironmentVariablesValidation, true>>(ConfigService);
 
     app.useLogger(createWinstonLogger(config));
     app.use(requestLoggerMiddleware);

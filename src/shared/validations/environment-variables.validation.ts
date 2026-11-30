@@ -3,7 +3,7 @@ import { IsEnum, IsInt, IsNotEmpty, IsString, Matches, Max, Min, validateSync } 
 import { LogLevelEnum } from '~shared/enums/log-level.enum';
 import { NodeEnvironmentEnum } from '~shared/enums/node-environment.enum';
 
-export class EnvironmentVariables {
+export class EnvironmentVariablesValidation {
     @IsEnum(NodeEnvironmentEnum)
     NODE_ENV: NodeEnvironmentEnum = NodeEnvironmentEnum.PRODUCTION;
 
@@ -33,8 +33,8 @@ export class EnvironmentVariables {
     WHITELIST_DOMAINS: string = 'localhost:*';
 }
 
-export function validate(config: Record<string, unknown>): EnvironmentVariables {
-    const validatedConfig = plainToInstance(EnvironmentVariables, config, { enableImplicitConversion: true });
+export function validate(config: Record<string, unknown>): EnvironmentVariablesValidation {
+    const validatedConfig = plainToInstance(EnvironmentVariablesValidation, config, { enableImplicitConversion: true });
     const errors = validateSync(validatedConfig, { skipMissingProperties: false });
 
     if (errors.length > 0) {

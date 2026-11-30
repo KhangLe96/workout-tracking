@@ -6,7 +6,7 @@ import { isEmpty, isNil, omitBy } from 'lodash';
 import { WinstonModule } from 'nest-winston';
 import { randomUUID } from 'node:crypto';
 import { format, transports } from 'winston';
-import { EnvironmentVariables } from '~shared/config/environment-variables';
+import { EnvironmentVariablesValidation } from '~shared/validations/environment-variables.validation';
 import { LogLevelEnum } from '~shared/enums/log-level.enum';
 import { NodeEnvironmentEnum } from '~shared/enums/node-environment.enum';
 
@@ -14,7 +14,7 @@ const timeFormat = 'YYYY-MM-DD HH:mm:ss';
 const maxRequestIdLength = 128;
 const requestLogger = new Logger('HTTP');
 
-export function createWinstonLogger(config: ConfigService<EnvironmentVariables, true>): LoggerService {
+export function createWinstonLogger(config: ConfigService<EnvironmentVariablesValidation, true>): LoggerService {
     const logLevel = config.get('LOG_LEVEL', { infer: true });
     const isSilent = logLevel === LogLevelEnum.SILENT;
     const isDevelopment = config.get('NODE_ENV', { infer: true }) === NodeEnvironmentEnum.DEVELOPMENT;

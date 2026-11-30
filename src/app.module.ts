@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import { validate } from '~shared/config/environment-variables';
+import { validate } from '~shared/validations/environment-variables.validation';
 import { throttlerConfig } from '~shared/config/throttler.config';
 import { AllExceptionsFilter } from '~shared/filters/all-exceptions.filter';
 

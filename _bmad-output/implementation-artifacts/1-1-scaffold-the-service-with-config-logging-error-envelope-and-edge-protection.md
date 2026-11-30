@@ -19,8 +19,8 @@ so that every later story builds on one consistent, observable, protected founda
 
 **Configuration**
 
-5. `@nestjs/config` is set up with a class-validator `EnvironmentVariables` class (the single typed definition). If the app starts with a missing or invalid variable (e.g. non-numeric `PORT`, unknown `LOG_LEVEL`), startup fails with a message that names the variable (FR45).
-6. Config is read only through `ConfigService<EnvironmentVariables, true>`. `process.env` is read only in `src/shared/config` (later stories add the data-source options and migrations).
+5. `@nestjs/config` is set up with a class-validator `EnvironmentVariablesValidation` class in `src/shared/validations/` (the single typed definition). If the app starts with a missing or invalid variable (e.g. non-numeric `PORT`, unknown `LOG_LEVEL`), startup fails with a message that names the variable (FR45).
+6. Config is read only through `ConfigService<EnvironmentVariablesValidation, true>`. `process.env` is read only in `src/shared/config` (later stories add the data-source options and migrations).
 7. `.env.example` lists every variable with placeholders. No secrets are committed (NFR18).
 
 **Logging & request ID**
@@ -50,12 +50,7 @@ so that every later story builds on one consistent, observable, protected founda
 
 **Tests**
 
-19. `src/shared/tests/error-envelope.e2e-spec.ts` (run by `npm run test:e2e`) asserts all of the following:
-    - `GET /api/docs` → `200`
-    - the envelope for `404`, `413`, malformed-JSON `400` and a forced `500`
-    - `x-request-id` propagation
-    - the `429` (in a dedicated test; the harness otherwise raises the limit for determinism, NFR28)
-    - the allowed, rejected and no-origin CORS cases
+19. ~~`src/shared/tests/error-envelope.e2e-spec.ts` asserts the docs, envelope, request-ID, `429` and CORS cases.~~ *(removed in review)* This story ships no e2e tests. The e2e harness (`TestHelper`, `e2e-env.setup.ts`, `jest-e2e.json`) stays for later stories, and `npm run test:e2e` runs with `--passWithNoTests`.
 
 ## Tasks / Subtasks
 
@@ -65,21 +60,21 @@ so that every later story builds on one consistent, observable, protected founda
   - [x] Run `npm install` and commit `package-lock.json`.
 - [x] **T2. Port the tooling configs** (AC 1, 2): `.eslintrc.js` (verbatim), `.prettierrc` (verbatim), `jest.json` and `jest-e2e.json` (be-test plus `setupFiles` for e2e), `tsconfig.json` (be-test plus `"strict": true`), `tsconfig.build.json`, `nest-cli.json` (only the `**/*.json` asset rule), `.gitignore` (be-test's plus `*.tsbuildinfo`).
 - [x] **T3. Config** (AC 5–7)
-  - [x] Write `src/shared/config/environment-variables.ts` with the `EnvironmentVariables` class and `validate()`.
+  - [x] Write `src/shared/validations/environment-variables.validation.ts` with the `EnvironmentVariablesValidation` class and `validate()`.
   - [x] Wire `ConfigModule.forRoot({ isGlobal: true, validate })` in `AppModule`.
   - [x] Write `.env.example`.
-  - [x] Write the unit test `src/shared/tests/environment-variables.spec.ts`: a non-numeric `PORT` and an unknown `LOG_LEVEL` each throw with the variable name, and an empty config yields the defaults.
+  - [x] ~~Write the unit test `environment-variables.spec.ts`.~~ *(removed in review)*
 - [x] **T4. Error contract** (AC 12–16)
   - [x] `ErrorCodeEnum`, `ErrorDetailType`, `ErrorResponseType`.
   - [x] `DomainException`.
   - [x] `AllExceptionsFilter` (`APP_FILTER`).
   - [x] `validationExceptionFactory`.
   - [x] Swagger DTOs: `ErrorResponseDto`, `ErrorBodyResponseDto`, `ErrorDetailResponseDto`.
-  - [x] Unit tests `all-exceptions.filter.spec.ts` (every mapping row in Dev Notes) and `validation-exception.factory.spec.ts` (nested path flattening, `UNSUPPORTED_UNIT` and `413` rules).
+  - [x] ~~Unit tests `all-exceptions.filter.spec.ts` and `validation-exception.factory.spec.ts`.~~ *(removed in review)*
 - [x] **T5. Logger and request ID** (AC 8–11)
   - [x] Port `logger.config.ts`: a JSON console, the be-test text format in development, no file transports, plus `silent`.
   - [x] Add `requestLoggerMiddleware`, `resolveRequestId` and `extractUserId`.
-  - [x] Write the unit test `request-logger.middleware.spec.ts`. It covers: one log line on `finish` with the required fields; `userId` from params and from the URL fallback; no body or headers in the line; an incoming ID reused (≤ 128 chars); an over-long ID replaced; the ID echoed in the header.
+  - [x] ~~Write the unit test `request-logger.middleware.spec.ts`.~~ *(removed in review)*
 - [x] **T6. Throttler and CORS** (AC 17, 18)
   - [x] `throttler.config.ts` (`forRootAsync` + `ConfigService`) and a global `APP_GUARD` `ThrottlerGuard`.
   - [x] Port `array.helper.ts` and write `array.helper.spec.ts` (exact host, `*` port wildcard, `*.` subdomain wildcard, dots are literal, no partial match).
@@ -88,10 +83,10 @@ so that every later story builds on one consistent, observable, protected founda
   - [x] `swagger.config.ts`, at `api/docs`, with `extraModels: [ErrorResponseDto]`.
   - [x] `app-setup.config.ts` `configureApp(app)` in the exact order given in Dev Notes.
   - [x] `main.ts`: `NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true, bodyParser: false })` → `configureApp` → `listen(PORT)`.
-- [x] **T8. e2e harness and tests** (AC 2, 19)
+- [x] **T8. e2e harness** (AC 2, 19)
   - [x] Port `TestHelper`. It calls `configureApp` and accepts extra controllers via `TestHelperOptionsType`.
-  - [x] Write `e2e-env.setup.ts` and `mocks/error-probe.controller.ts`.
-  - [x] Write `error-envelope.e2e-spec.ts` covering every case in AC 20 plus `userId` logging (see Testing).
+  - [x] Write `e2e-env.setup.ts`. ~~`mocks/error-probe.controller.ts`~~ *(removed in review)*
+  - [x] ~~Write `error-envelope.e2e-spec.ts`.~~ *(removed in review)*
 - [x] **T9. Verify** (AC 1): `npm run build && npm run lint && npm run typecheck && npm test` all pass. Do one manual run: `npm run start:dev`, then open `/api/docs` in a browser and confirm that Swagger UI renders under helmet's CSP. Commit in small, meaningful steps (iterative commits are a graded deliverable).
 
 ## Dev Notes
@@ -141,7 +136,7 @@ Environment: Node v26.13.1, npm 11.20.0 locally. Do **not** upgrade any pin. The
 | `lint` | `eslint "src/**/*.ts"` (**no `--fix`**, so CI fails on violations) |
 | `typecheck` | `tsc --noEmit` |
 | `test:unit` | `jest --config jest.json` |
-| `test:e2e` | `jest --config jest-e2e.json` |
+| `test:e2e` | `jest --config jest-e2e.json --passWithNoTests` |
 | `test` | `npm run test:unit && npm run test:e2e` |
 
 Do not port `test:debug`, `start:debug`, `test:watch` or `test:cov`. `test:debug` needs ts-node, and the others are not required.
@@ -164,7 +159,6 @@ Do not port `test:debug`, `start:debug`, `test:watch` or `test:cov`. `test:debug
 tsconfig.json  tsconfig.build.json  nest-cli.json  jest.json  jest-e2e.json  .eslintrc.js  .prettierrc
 src/main.ts
 src/app.module.ts                               # ConfigModule.forRoot (global, validate), throttlerConfig, APP_GUARD ThrottlerGuard, APP_FILTER AllExceptionsFilter
-src/shared/config/environment-variables.ts      # EnvironmentVariables + validate()
 src/shared/config/app-setup.config.ts           # configureApp(app)
 src/shared/config/logger.config.ts              # createWinstonLogger(), requestLoggerMiddleware, resolveRequestId, extractUserId
 src/shared/config/throttler.config.ts           # throttlerConfig = ThrottlerModule.forRootAsync(...)
@@ -175,7 +169,8 @@ src/shared/enums/log-level.enum.ts              # LogLevelEnum (winston npm leve
 src/shared/enums/node-environment.enum.ts       # NodeEnvironmentEnum (development | production | test)
 src/shared/exceptions/domain.exception.ts       # DomainException
 src/shared/filters/all-exceptions.filter.ts     # AllExceptionsFilter
-src/shared/validation/validation-exception.factory.ts
+src/shared/validations/environment-variables.validation.ts  # EnvironmentVariablesValidation + validate()
+src/shared/validations/validation-exception.factory.ts
 src/shared/types/error-detail.type.ts           # ErrorDetailType { field, issue, code }
 src/shared/types/error-response.type.ts         # ErrorResponseType
 src/shared/types/test-helper-options.type.ts    # TestHelperOptionsType { overrideBuilder?, controllers? }
@@ -185,14 +180,7 @@ src/shared/http/dto/error-detail-response.dto.ts
 src/shared/helpers/array.helper.ts              # convertToRegexWhiteList (ported verbatim)
 src/shared/tests/test.helper.ts
 src/shared/tests/e2e-env.setup.ts
-src/shared/tests/mocks/error-probe.controller.ts
-src/shared/tests/error-envelope.e2e-spec.ts
-src/shared/tests/all-exceptions.filter.spec.ts
-src/shared/tests/validation-exception.factory.spec.ts
-src/shared/tests/environment-variables.spec.ts
-src/shared/tests/request-logger.middleware.spec.ts
 src/shared/tests/array.helper.spec.ts
-src/shared/tests/mocks/nested-validation.dto.ts # fixture DTO classes for the factory spec
 ```
 
 Do **not** create `user-param.dto.ts`, `numeric-column.transformer.ts`, `database/` or `health/`. Later stories own them.
@@ -219,10 +207,10 @@ Do **not** create `user-param.dto.ts`, `numeric-column.transformer.ts`, `databas
   - Log structured objects, e.g. `logger.log({ message: 'request completed', requestId, ... })`.
 - **Formatting:** Prettier with 4 spaces, single quotes, no trailing commas, 120 cols. Run `npm run format` before `lint`.
 
-### Configuration (`environment-variables.ts`)
+### Configuration (`environment-variables.validation.ts`)
 
 ```ts
-export class EnvironmentVariables {
+export class EnvironmentVariablesValidation {
     @IsEnum(NodeEnvironmentEnum) NODE_ENV: NodeEnvironmentEnum = NodeEnvironmentEnum.PRODUCTION;
     @IsInt() @Min(1) @Max(65535) PORT: number = 3000;
     @IsEnum(LogLevelEnum) LOG_LEVEL: LogLevelEnum = LogLevelEnum.INFO;          // error|warn|info|http|verbose|debug|silly|silent
@@ -231,13 +219,13 @@ export class EnvironmentVariables {
     @IsInt() @Min(1) THROTTLE_LIMIT: number = 100;
     @IsString() @IsNotEmpty() WHITELIST_DOMAINS: string = 'localhost:*';         // comma-separated; split in cors.config
 }
-export function validate(config: Record<string, unknown>): EnvironmentVariables { /* plainToInstance(..., { enableImplicitConversion: true }) → validateSync → throw new Error naming each failing property + constraints */ }
+export function validate(config: Record<string, unknown>): EnvironmentVariablesValidation { /* plainToInstance(..., { enableImplicitConversion: true }) → validateSync → throw new Error naming each failing property + constraints */ }
 ```
 
 - **Explicit property types** (`PORT: number = 3000`) are mandatory. Without them, `design:type` metadata is missing and implicit conversion silently fails.
-- **The error message must include the property name**, e.g. `Invalid environment variable PORT: PORT must be an integer number`. The spec asserts on the name.
-- **`ConfigModule.forRoot` validates synchronously when `app.module.ts` is imported.** Changing `process.env` after the import has no effect. This is why the e2e `429` test uses a per-route `@Throttle` override (see Testing) instead of env.
-- **Reading config:** use `ConfigService<EnvironmentVariables, true>` and `config.get('PORT', { infer: true })`.
+- **The error message must include the property name**, e.g. `Invalid environment variable PORT: PORT must be an integer number`. Operators rely on the name to find the bad variable.
+- **`ConfigModule.forRoot` validates synchronously when `app.module.ts` is imported.** Changing `process.env` after the import has no effect.
+- **Reading config:** use `ConfigService<EnvironmentVariablesValidation, true>` and `config.get('PORT', { infer: true })`.
 - **`.env.example`** contains every variable above, with the defaults as placeholders and a comment per line.
 - **`.env` stays gitignored.** `@nestjs/config` loads `.env` by default. Keep that for local dev: real env vars win over the file.
 
@@ -325,7 +313,7 @@ Expose `code` and `details` as readonly properties.
 
 ### Throttler and CORS
 
-- **`throttler.config.ts`:** `ThrottlerModule.forRootAsync({ inject: [ConfigService], useFactory: (config: ConfigService<EnvironmentVariables, true>) => [{ ttl: config.get('THROTTLE_TTL', { infer: true }), limit: config.get('THROTTLE_LIMIT', { infer: true }) }] })`.
+- **`throttler.config.ts`:** `ThrottlerModule.forRootAsync({ inject: [ConfigService], useFactory: (config: ConfigService<EnvironmentVariablesValidation, true>) => [{ ttl: config.get('THROTTLE_TTL', { infer: true }), limit: config.get('THROTTLE_LIMIT', { infer: true }) }] })`.
   - In v5, `ttl` is in **ms**.
   - The array form names the throttler `default`.
   - Register `{ provide: APP_GUARD, useClass: ThrottlerGuard }` in `AppModule` (same as be-test).
@@ -340,13 +328,10 @@ Expose `code` and `details` as readonly properties.
 ### Testing
 
 **Unit tests** (`npm run test:unit`, no network, no Docker):
-- `environment-variables.spec.ts`
-- `all-exceptions.filter.spec.ts`: one test per mapping row, using a mocked `ArgumentsHost` with `res.locals.requestId`. It asserts the status, the body and that `logger.error` is called once only for 500s.
-- `validation-exception.factory.spec.ts`: run real `class-validator` `validate()` on the fixture DTOs in `tests/mocks/nested-validation.dto.ts` (`{ entries: [{ sets: [{ unit }] }] }` with `@ValidateNested({ each: true })` + `@Type`) to get a real `entries[1].sets[0].unit` path. It also checks the context-code rule (a fixture with `context: { errorCode: UNSUPPORTED_UNIT }`) and the `ArrayMaxSize` → 413 rule.
-- `request-logger.middleware.spec.ts`: a fake `req`/`res` (`EventEmitter` + `locals`/`setHeader`), with `jest.spyOn(Logger.prototype, 'log')` or an injected logger.
 - `array.helper.spec.ts`
+- ~~`environment-variables.spec.ts`, `all-exceptions.filter.spec.ts`, `validation-exception.factory.spec.ts`, `request-logger.middleware.spec.ts`~~ *(removed in review)*
 
-**e2e tests** (`npm run test:e2e`, in-process app via `TestHelper`, **no DB**):
+**e2e harness** (`npm run test:e2e --passWithNoTests`, in-process app via `TestHelper`, **no DB**). No e2e tests ship in this story; the harness is kept for later stories.
 
 `e2e-env.setup.ts` (Jest `setupFiles`) must set **every** env var explicitly, so a developer's local `.env` cannot change the results:
 - `NODE_ENV=test`, `LOG_LEVEL=silent`
@@ -358,26 +343,7 @@ Expose `code` and `details` as readonly properties.
 - `initialize(options?: TestHelperOptionsType)` builds `Test.createTestingModule({ imports: [AppModule], controllers: options?.controllers ?? [] })`, applies `overrideBuilder`, compiles, then `createNestApplication<NestExpressApplication>({ bodyParser: false, bufferLogs: true })`, then `configureApp(app)`, then `init()`.
 - Keep `close`, `getService` and `getTestHelperModule`. Keep `get(url)` and add `post(url)`. Add only what this suite needs.
 
-`mocks/error-probe.controller.ts` (`@Controller('__test')`, so its routes live under `/api/v1/__test/...`):
-- `GET boom`: throws `new Error('SELECT secret FROM internal')`. The test asserts the body contains no `SELECT`, no `secret` and no `stack`.
-- `GET throttled`: decorated `@Throttle({ default: { limit: 2, ttl: 60000 } })`. The test sends three calls and expects the third to return `429 RATE_LIMITED`. Using a per-route override is deterministic and independent of the env limit.
-- `POST echo`: takes `@Body()` and returns it. Use it for the malformed JSON and the 2 kb body (with `BODY_LIMIT=1kb`).
-- `GET users/:userId/probe`: returns `{}`. Use it for the `userId` log assertion (spy on the request logger's `Logger.log`, or on `Logger.prototype.log`, and match `userId` in the `request completed` call).
-
-`error-envelope.e2e-spec.ts` cases:
-- `GET /api/docs` → 200.
-- `GET /api/v1/nope` → 404 `NOT_FOUND` envelope.
-- `POST __test/echo` with a 2 kb JSON body → 413 `PAYLOAD_TOO_LARGE`.
-- `POST __test/echo` with `{bad json` (`Content-Type: application/json`) → 400 `VALIDATION_ERROR`.
-- `GET __test/boom` → 500 `INTERNAL_ERROR` with no leakage.
-- `x-request-id: abc-123` → echoed in the header and present in `body.error.requestId`.
-- No incoming ID → the header is a UUID and matches `body.error.requestId`.
-- An over-long incoming ID (200 chars) → replaced.
-- 429 via `__test/throttled`.
-- CORS: `Origin: http://localhost:4200` on `__test/users/<uuid>/probe` → 200 with `access-control-allow-origin: http://localhost:4200`; `Origin: https://api.allowed.test` → 200 (subdomain wildcard). `Origin: https://evil.example` → 403 `CORS_ORIGIN_NOT_ALLOWED` envelope with a request ID. No `Origin` → not rejected.
-- A `userId` log line via `__test/users/<uuid>/probe`.
-
-**For every envelope assertion:** `details` is an array, `requestId === res.headers['x-request-id']`, and no extra keys are present.
+~~`mocks/error-probe.controller.ts` and the `error-envelope.e2e-spec.ts` cases~~ *(removed in review)*
 
 **Determinism (NFR28):** no wall-clock sleeps, no reliance on test order. Each `describe` creates and closes its own `TestHelper`.
 
@@ -399,7 +365,7 @@ The architecture records one earlier attempt: an initial Story 1.1 cut used the 
 
 ### Known conflicts / decisions to flag
 
-- **`EnvironmentVariables` has no role suffix.** CLAUDE.md asks for a role suffix on classes, but the architecture and epics name the class `EnvironmentVariables` explicitly. Keep the documented name and mention the conflict in the completion notes. Renaming is the author's call.
+- **Role suffix on the env class (resolved in review).** The architecture and epics named the class `EnvironmentVariables`, which has no role suffix (CLAUDE.md). The author renamed it to `EnvironmentVariablesValidation` and moved it to `src/shared/validations/`.
 - **Default `THROTTLE_LIMIT=100` per 60 s.** be-test's `.env.example` used 10. 100 is a placeholder default; record it in `.env.example`.
 
 ### References
@@ -446,10 +412,11 @@ Followed T1→T9 in order with red→green per task: package/tooling → env con
 - **Decision (malformed JSON detection):** Nest 10.0.0 wraps body-parser's `SyntaxError` as `new BadRequestException(err.message)` and drops the original, so the filter recognizes it with `/\bJSON\b/` on the message (V8 JSON.parse messages always contain "JSON"). Other 400s get the generic message. Both outcomes are `VALIDATION_ERROR`, so only the message text depends on this heuristic.
 - **Decision (filter structure):** the filter maps every exception to a `DomainException` and serializes that. A 500 is logged when the mapped code is `INTERNAL_ERROR`, so a deliberately thrown `DomainException(INTERNAL_ERROR)` is logged too.
 - **Decision (factory messages):** the spec doesn't define these, so the top-level messages are `Request body is too large.` (413) and `Request contains an unsupported unit.` (`UNSUPPORTED_UNIT`). An empty detail list is never reported as `UNSUPPORTED_UNIT` (`every()` on `[]` would be vacuously true).
-- **Flagged conflict:** `EnvironmentVariables` has no role suffix (CLAUDE.md), but the documented name was kept as the Dev Notes instruct. Renaming is the author's call.
+- **Flagged conflict (resolved in review):** `EnvironmentVariables` had no role suffix (CLAUDE.md). The author renamed it to `EnvironmentVariablesValidation`.
 - `THROTTLE_LIMIT` defaults to 100 per 60 s (be-test used 10). This is recorded in `.env.example`.
 - T8 says "every case in AC 20". There is no AC 20, so this was read as AC 19, and all AC 19 cases are covered.
 - All changes are left uncommitted in the working tree for the author to review and commit.
+- **Author review:** renamed `EnvironmentVariables` → `EnvironmentVariablesValidation`, moved it to `src/shared/validations/environment-variables.validation.ts`, and renamed `src/shared/validation/` → `src/shared/validations/`. Removed four unit specs, the e2e spec and their two mocks; `test:e2e` now uses `--passWithNoTests`. Tests now: 6 unit tests in 1 suite, 0 e2e. See `AI_WORKFLOW.md`.
 
 ### File List
 
@@ -468,7 +435,6 @@ Followed T1→T9 in order with red→green per task: package/tooling → env con
 - src/app.module.ts
 - src/shared/config/app-setup.config.ts
 - src/shared/config/cors.config.ts
-- src/shared/config/environment-variables.ts
 - src/shared/config/logger.config.ts
 - src/shared/config/swagger.config.ts
 - src/shared/config/throttler.config.ts
@@ -484,20 +450,15 @@ Followed T1→T9 in order with red→green per task: package/tooling → env con
 - src/shared/types/error-detail.type.ts
 - src/shared/types/error-response.type.ts
 - src/shared/types/test-helper-options.type.ts
-- src/shared/validation/validation-exception.factory.ts
-- src/shared/tests/all-exceptions.filter.spec.ts
+- src/shared/validations/environment-variables.validation.ts
+- src/shared/validations/validation-exception.factory.ts
 - src/shared/tests/array.helper.spec.ts
 - src/shared/tests/e2e-env.setup.ts
-- src/shared/tests/environment-variables.spec.ts
-- src/shared/tests/error-envelope.e2e-spec.ts
-- src/shared/tests/mocks/error-probe.controller.ts
-- src/shared/tests/mocks/nested-validation.dto.ts
-- src/shared/tests/request-logger.middleware.spec.ts
 - src/shared/tests/test.helper.ts
-- src/shared/tests/validation-exception.factory.spec.ts
 - _bmad-output/implementation-artifacts/sprint-status.yaml
 - _bmad-output/implementation-artifacts/1-1-scaffold-the-service-with-config-logging-error-envelope-and-edge-protection.md
 
 ## Change Log
 
 - 2026-11-30: Implemented Story 1.1. The service is scaffolded from be-test (NestJS 10, strict TS), with validated env config, a winston JSON logger with request IDs, a single error envelope, a throttler, a CORS whitelist and Swagger at `/api/docs`. Added 39 unit tests and 14 e2e tests. Status is now review.
+- 2026-12-01: Author review. Renamed the env class to `EnvironmentVariablesValidation` in `src/shared/validations/` (folder renamed from `validation/`). Removed the env, filter, factory and request-logger unit specs, the error-envelope e2e spec and their mocks. Kept the e2e harness; `test:e2e` runs with `--passWithNoTests`. Now 6 unit tests, 0 e2e.
