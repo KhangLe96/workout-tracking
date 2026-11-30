@@ -1,0 +1,851 @@
+---
+stepsCompleted: [1, 2, 3, 4, 5, 6, 7, 8]
+inputDocuments:
+  - '_bmad-output/planning-artifacts/prd.md'
+  - 'CLAUDE.md'
+  - 'https://github.com/KhangLe96/be-test (reference repo for reusable structure/code)'
+workflowType: 'architecture'
+lastStep: 8
+status: 'complete'
+completedAt: '2026-11-30'
+lastRevised: '2026-11-30' # stack changed to NestJS 10 + be-test pins + winston (JSON console); Story 1.1 reworked
+project_name: 'workout-logging'
+user_name: 'Khangle'
+date: '2026-11-30'
+---
+
+# Architecture Decision Document
+
+_This document builds collaboratively through step-by-step discovery. Sections are appended as we work through each architectural decision together._
+
+## Project Context Analysis
+
+### Requirements Overview
+
+**Functional Requirements (53 FRs, 8 groups):**
+
+| Group | FRs | Architectural implication |
+|---|---|---|
+| Workout Logging | FR1–FR9 | Bulk create in one DB transaction; entry → sets parent/child model; normalize to kg on write; free-text exercise name resolved to metadata via a normalized-name key; concurrency-safe inserts for the same user + exercise. |
+| Workout History | FR10–FR18 | Combinable filters (ILIKE partial name, inclusive local-date range, muscle group via mapping join); response-unit conversion at the boundary; opaque cursor (keyset) pagination with deterministic `date DESC, id DESC` order; empty result returns `200` with a message. |
+| Personal Records | FR19–FR29 | Three SQL aggregations over normalized kg (max weight, max reps×kg, max Epley e1RM), each returning the winning set + date; earliest date wins ties; optional range and a second comparison range with absolute/percentage deltas; null records + message when empty. |
+| Units & Exercise Metadata | FR30–FR33 | Unit registry (code → factor to kg) as the single source for validation, conversion and OpenAPI enums; exercise → muscle-group mapping is many-to-many data, seeded, not code. |
+| Validation & Error Handling | FR34–FR40 | DTO validation at the boundary with field paths (`entries[1].sets[0].unit`); domain error codes; one global exception filter → single error envelope with `requestId`; no internal details leaked. |
+| Time & Dates | FR41–FR43 | Accept `YYYY-MM-DD` (+ optional IANA tz) or ISO timestamp with offset; persist the user's local calendar date (`date` column) as the filter/PR key and a UTC timestamp. |
+| Operations & DX | FR44–FR49 | `docker compose up` starts API + Postgres with migrations applied; validated env config; `/health` with a DB check; structured request logging; OpenAPI at `/api/docs`; seed scripts (metadata + 50k-entry dataset). |
+| Submission Deliverables | FR50–FR53 | README (diagram, schema, timezone strategy, trade-offs), AI_WORKFLOW.md, single-command tests, time estimate. Not runtime architecture, but the structure must make these easy to show. |
+
+**Non-Functional Requirements that drive the architecture:**
+
+- **Performance (NFR1–NFR6):** p95 < 300 ms for history and PRs at ≥ 50k entries/user, any page depth (rules out OFFSET pagination); bulk 50×20 < 500 ms; PRs computed in the DB over indexed data, never in app memory; committed seed + benchmark script.
+- **Scale (NFR7–NFR8):** ≥ 1M total rows with no schema change; stateless API; cursors self-contained (no server-side cursor state).
+- **Integrity (NFR9–NFR14):** transactional bulk writes; ≥ 10 parallel same-user/exercise requests store each set exactly once; exact factor 1 lb = 0.45359237 kg; fixed-precision `numeric` storage; rounding only at the response boundary; original weight + unit kept as submitted; versioned migrations auto-applied; graceful SIGTERM shutdown.
+- **Security baseline (NFR15–NFR18):** parameterized queries plus LIKE wildcard escaping; body size limit (1 MB); no stack traces/SQL in responses; `.env.example`, no committed secrets.
+- **Maintainability (NFR19–NFR22):** adding a unit = registry + tests only (provable by diff); mapping changes = data only; business logic isolated behind injected abstractions; TypeScript strict mode, zero lint/type errors.
+- **Observability (NFR23–NFR25):** JSON logs with timestamp/level/requestId; per-request method/route/status/duration; `x-request-id` propagated and echoed; env-controlled log level; bodies not logged by default.
+- **Testability (NFR26–NFR28):** unit tests for every conversion/PR formula incl. boundaries; integration tests against real Postgres covering every error code; deterministic single-command suite (no wall-clock or ordering dependence).
+
+**Scale & Complexity:**
+
+- Primary domain: API backend (REST, headless)
+- Complexity level: **medium** — low domain complexity, no compliance, no multi-tenancy, no real-time; complexity comes from correct aggregation, unit normalization, timezone semantics, concurrency and 50k+/user query performance.
+- Estimated architectural components: ~8 — workout module (logging + history), personal-records module, units module (registry/conversion), exercise-metadata module, persistence (entities, repositories, migrations), shared module (error envelope/filter, request-ID + logging, validation, config, database wiring), health/bootstrap, tooling (seed, benchmark, Docker).
+
+### Technical Constraints & Dependencies
+
+- **Mandated stack:** NestJS (TypeScript), PostgreSQL, Docker Compose. No authentication; `userId` is an opaque path parameter validated for format only.
+- **CLAUDE.md conventions (binding):**
+  - TypeORM; all queries live in one repository class per entity; prefer repository methods; QueryBuilder only for joins/complex aggregations (applies to the PR and filtered-history queries) and never in services.
+  - Migrations are always generated (never hand-written), `name` property removed, hardcoded schema replaced with a `schema` constant from env, SQL formatted one clause per line.
+  - One type/interface per file, file name matching (`*.type.ts`), suffixes `Type` / `Interface` / `Enum`, role-suffixed classes (`…Service`, `…Repository`, `…Entity`).
+  - lodash helpers with the arrow-iteratee form; `.reduce`/`.map` over imperative loops when building values; params object (`…ParamsType`) when there are more than 4 parameters; caller-first method order; boolean names start with `is`/`does`/`has`/`can`; helpers stay private unless reused.
+- **Reference repo (`KhangLe96/be-test`) — reuse candidates:** feature-folder layout (`http/controllers`, `http/dto`, `services`, `types`, `constants`, `tests`), `~` path alias, separate unit/e2e Jest configs, `TestHelper` + per-feature test helpers, Prettier/ESLint config, global `ValidationPipe` options, helmet/compression, Swagger decorators, **global `ThrottlerGuard` and the CORS origin whitelist (kept at the author's request)**, its NestJS 10 version pins and winston logger setup (author decision 2026-11-30).
+- **Reference repo — must change to meet the PRD:** text/file logging → winston JSON console with request ID; unvalidated env → validated at startup; hardcoded port and `/api` docs path → env port and `/api/docs`; throttler `429` and CORS rejections mapped to the standard error envelope; enable TS strict mode; add TypeORM/Postgres/Docker; review dependency versions.
+- **Throttler + CORS (author decision):** kept from `be-test` (env-configured, `429 RATE_LIMITED`, `403 CORS_ORIGIN_NOT_ALLOWED`); the PRD was updated to match (*Rate Limits*, *CORS*, error table, NFR29).
+- **Scope guard:** no endpoints beyond the four in the PRD (`POST`/`GET` workouts, `GET` personal-records, `GET /health`) plus served OpenAPI docs.
+
+### Cross-Cutting Concerns Identified
+
+1. **Unit registry:** used by DTO validation, write-path normalization, read-path conversion, the PR response, OpenAPI enums and error messages. It must be the single source of truth.
+2. **Error contract:** one envelope and error-code catalog shared by validation errors, domain errors (`UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `INVALID_CURSOR`, `PAYLOAD_TOO_LARGE`), unknown routes and unhandled errors.
+3. **Request context:** request ID created or propagated by middleware, available to the logger, error filter and response header.
+4. **Date/timezone semantics:** a single parsing/normalization rule used by logging, the history filters and the PR ranges.
+5. **Numeric precision and rounding:** `numeric` storage, conversion with exact constants, rounding to 2 dp only in the response mappers.
+6. **Exercise name normalization:** the same case/whitespace rule for matching metadata on write, the exact-match PR lookup and the partial-match history filter (with LIKE escaping).
+7. **Query performance:** composite indexes on (user, normalized exercise, date), keyset pagination, DB-side aggregation. These affect schema, repositories and the seed/benchmark tooling.
+8. **Transactions and concurrency:** the bulk write boundary and the concurrent-insert guarantee.
+9. **Configuration:** validated env for DB, port, log level, payload limits and schema name, read by bootstrap, TypeORM, migrations and limits.
+10. **Test infrastructure:** a real-Postgres integration harness (reusing the `TestHelper` pattern), deterministic data and time.
+
+## Starter Template Evaluation
+
+### Primary Technology Domain
+
+API backend (headless REST) on NestJS + PostgreSQL, as mandated by the brief and PRD.
+
+### Versions (pinned to `KhangLe96/be-test`, revised 2026-11-30)
+
+Author decision (2026-11-30): use **NestJS 10 with be-test's exact pins** to reuse as much be-test code as possible, replacing the earlier Nest 12 / ESM / pino stack. Packages be-test does not have are pinned to Nest-10-compatible releases from the same period.
+
+| Package | Version | Note |
+|---|---|---|
+| Node.js | 26.x LTS (`node:26-alpine`) | Matches local v26.13.1. Runs the CommonJS build without changes. |
+| `@nestjs/cli` / `common` / `core` / `platform-express` / `testing` / `schematics` | **10.0.0** | be-test pins. CommonJS packages. |
+| TypeScript | **5.1.3** | be-test pin; `"strict": true` added (NFR22). CommonJS output. |
+| `@nestjs/swagger` / `swagger-ui-express` | 7.3.0 / 5.0.0 | be-test pins. OpenAPI at `/api/docs`. |
+| `@nestjs/throttler` | 5.1.2 | be-test pin. `ttl` is in **milliseconds**. |
+| `@nestjs/config` | 3.2.0 | Not in be-test (it used unvalidated `dotenv`); needed for validated config (FR45). |
+| `nest-winston` / `winston` | 1.9.4 / 3.11.0 | be-test pins. `winston-daily-rotate-file` is **not** used (JSON to stdout instead). |
+| `class-validator` / `class-transformer` | 0.14.1 / 0.5.1 | be-test pins. |
+| `helmet` / `compression` / `lodash` | 7.1.0 / 1.7.4 / 4.17.21 | be-test pins (`@types/compression` 1.7.5 added for strict mode). |
+| `jest` / `ts-jest` / `supertest` | 29.7.0 / 29.1.2 / 6.3.4 | be-test pins; plain CommonJS Jest. |
+| ESLint | `eslint` 8.56.0 + `@typescript-eslint/*` 7.0.1 + `eslint-plugin-prettier` 5.1.3, be-test's `.eslintrc.js` | be-test pins and config, verbatim. |
+| `typeorm` / `@nestjs/typeorm` / `pg` | 0.3.20 / 10.0.2 / 8.11.3 | `@nestjs/typeorm` 10 supports TypeORM `^0.3` only, so TypeORM 1.x is out. `withRepository()` and `migrationsRun` exist in 0.3. |
+| `@nestjs/terminus` | 10.2.3 | Health check (Story 1.2). |
+| PostgreSQL | **18** (`postgres:18-alpine`) | Unchanged. |
+
+Trade-off accepted: these versions get no further patches (Nest 10.0.0 dates from mid-2023). Moving to the latest 10.x patch is a version-only change.
+
+### Starter Options Considered
+
+| Option | Verdict |
+|---|---|
+| **be-test's setup (NestJS 10), conventions and code ported file by file** | **Selected** (revised 2026-11-30). Maximum reuse of the author's code; CommonJS keeps Jest and the tooling simple. |
+| `nest new` with CLI 12 | Tried in the first cut of Story 1.1, then dropped. The CLI generates an ESM-only project (Vitest, oxlint, `@nestjs/observe`, `@nestjs/mau`, agent skills), and making Jest work needed ESM workarounds. |
+| Fork `KhangLe96/be-test` wholesale | Rejected: its url-examination module, Winston file transports and unvalidated `dotenv` config would have to be removed anyway. Porting file by file keeps the history clean. |
+| Community boilerplates | Rejected: auth/users/i18n are out of scope. |
+
+### Selected Starter: be-test (NestJS 10) ported file by file
+
+**Rationale:** reuse the author's established, working NestJS 10 code and tooling. Every added file traces to a PRD requirement or an explicit author decision.
+
+**Initialization:** no CLI scaffold. `package.json` is written with be-test's exact pins (minus `@nestjs/axios`, `dotenv`, `winston-daily-rotate-file`, `ts-loader`, `ts-node`, `tsconfig-paths`, which nothing here uses), plus `@nestjs/config` 3.2.0 and `@types/compression` 1.7.5. Then `npm install`.
+
+**Port from be-test (first implementation story):**
+
+- Tooling verbatim: `.eslintrc.js`, `.prettierrc` (4 spaces, 120 cols, single quotes, no trailing commas), `jest.json` / `jest-e2e.json` (`*.spec.ts` / `*.e2e-spec.ts`, `^~(.*)$` → `<rootDir>/src/$1`), and `tsconfig.json` (CommonJS, ES2021, `baseUrl` + `paths` `~*` → `src/*`) **plus `"strict": true`**. `nest-cli.json` keeps only the `**/*.json` asset rule.
+- Scripts: `typecheck` (`tsc --noEmit`), `test:unit`, `test:e2e`, and `test` running both.
+- `shared/tests/test.helper.ts` (`TestHelper` with provider overrides + `getTestHelperModule`), extended to call the shared `configureApp()` and to accept extra test-only controllers.
+- `shared/helpers/array.helper.ts` `convertToRegexWhiteList`; helmet + compression; global `ValidationPipe({ whitelist, forbidNonWhitelisted, transform })`.
+- **Logger:** be-test's `logger.config.ts` (`WinstonModule.createLogger`, Console transport, its text `printf` format), but the console emits **JSON** outside development, and the `DailyRotateFile` transports are dropped. Logs go to stdout for Docker (FR47, NFR23).
+- **Throttler:** `ThrottlerModule.forRootAsync` from validated `THROTTLE_TTL` (ms) / `THROTTLE_LIMIT` + global `APP_GUARD` `ThrottlerGuard`. `/health` skipped with `@SkipThrottle()`. The e2e harness raises the limit, and one dedicated test asserts the `429`.
+- **CORS whitelist:** `WHITELIST_DOMAINS` (comma-separated, `*` wildcard) → regex list; no `Origin` → allowed.
+- Both rejections go through the global exception filter into the standard envelope: throttler → `429 RATE_LIMITED`; disallowed origin → `403 CORS_ORIGIN_NOT_ALLOWED` (deliberately 403, not be-test's 400).
+- Do **not** port: Winston file transports, `dotenv`-based `env.config.ts` (replaced by validated `@nestjs/config`), hardcoded port `3000`, `/api` docs path, url-examination module.
+
+**Architectural Decisions Provided by Starter:**
+
+**Language & Runtime:** TypeScript 5.1 with full `strict` (meets NFR22), CommonJS output, decorators + `emitDecoratorMetadata` on (required by Nest DI, class-validator and TypeORM). Node 26.
+
+**Styling Solution:** N/A (headless API).
+
+**Build Tooling:** Nest CLI 10 (`nest build`, `tsc` compiler; rewrites the `~` alias to relative paths in `dist/`); `start:dev` watch mode; `start:prod` runs `node dist/main`.
+
+**Testing Framework:** Jest 29 + ts-jest + Supertest (CommonJS, no special flags); split unit/e2e configs from `be-test`; e2e runs against real PostgreSQL (harness set in Core Decisions).
+
+**Code Organization:** Nest modules per feature, using the `be-test` layout:
+`src/<feature>/{<feature>.module.ts, http/controllers, http/dto, services, repositories, entities, migrations, types, constants, tests}` plus `src/shared` (config, database wiring, cross-cutting code). (`repositories/` and `entities/` are added for the CLAUDE.md TypeORM rules; the exact tree is defined in Project Structure.)
+
+**Development Experience:** watch-mode dev server, ESLint + Prettier, `--debug` start, Swagger UI for manual testing.
+
+**Note:** the be-test port above is the first implementation story.
+
+## Core Architectural Decisions
+
+### Decision Priority Analysis
+
+**Critical Decisions (Block Implementation):**
+- Schema: `workout_entry` 1—N `workout_set`; `exercise` 1—N `exercise_muscle_group`; UUID v7 PKs; `numeric` kg normalization; `unit` as varchar.
+- Entry ↔ metadata join on normalized `exerciseKey` (no FK).
+- Keyset pagination with HMAC-signed cursors.
+- Date rule: local calendar `workoutDate` + optional UTC `performedAt`.
+- Error architecture: `ErrorCodeEnum` + `DomainException` + one global `AllExceptionsFilter` + validation `exceptionFactory`.
+- Unit registry as the single source for validation, conversion and OpenAPI.
+
+**Important Decisions (Shape Architecture):**
+- `nest-winston` JSON logging with request-ID propagation.
+- `@nestjs/config` with class-validator env validation.
+- Migrations auto-run on DataSource init (`migrationsRun: true`).
+- Testcontainers-based e2e harness; GitHub Actions CI.
+- `@nestjs/terminus` health check outside the version prefix.
+
+**Deferred Decisions (Scale-Up Path, documented in README):**
+- Authentication/authorization (JWT, coach ↔ client) — excluded by brief.
+- `pg_trgm` index for partial-name search — only if benchmarks show ILIKE degrading beyond 50k rows/user.
+- Precomputed/materialized PR tables or caching — DB-side aggregation meets NFR2 at target scale.
+- Idempotency keys — duplicates on client retry are accepted in v1 (PRD Journey 1).
+- Migrations as a separate deploy job with a DDL-privileged role — needed once multiple replicas start concurrently.
+- Cloud hosting / IaC — local Docker is the reference environment.
+
+### Data Architecture
+
+| Decision | Choice | Rationale |
+|---|---|---|
+| Database | PostgreSQL 18 (`postgres:18-alpine`) | Mandated; PG 18 provides native `uuidv7()`. |
+| ORM | TypeORM 0.3.20 + `@nestjs/typeorm` 10.0.2, `pg` 8.11.3 | CLAUDE.md rule; repositories per entity; QueryBuilder only inside repositories for PR/history aggregations. |
+| DB schema | Dedicated `workout` schema via `WORKOUT_DB_SCHEMA` (default `workout`) | CLAUDE.md migration schema-constant rule. |
+| Primary keys | UUID v7, DB default `uuidv7()` | Time-ordered → `id DESC` doubles as newest-first tie-break; no row-count leakage. |
+| `userId` | `uuid` column, validated with `IsUUID()` (any version) | Author decision: strict UUID format. |
+| Weight storage | `weight numeric(10,3)` + `unit varchar` (as submitted); `weightKg numeric(12,6)` | FR4/NFR11/NFR12: exact original preserved; fixed precision; round only at response boundary. |
+| Unit storage type | `varchar`, not a PG enum | Adding a unit needs no migration (NFR19). |
+| Exercise identity | `exerciseName` (verbatim) + `exerciseKey` (lowercase, trim, collapse whitespace) on every entry | FR7/FR8; PR exact-match and history partial-match both use the key. |
+| Metadata linkage | Join `exerciseKey = exercise.normalizedName`; no FK | Mapping changes apply retroactively (NFR20); unknown exercises still logged (FR7). |
+| Muscle groups | `exercise_muscle_group (exerciseId, muscleGroup varchar)` many-to-many | FR33; data, not code. |
+| Dates | `workoutDate date` (user's local day) is the filter/PR key; `performedAt timestamptz` (UTC) when a timestamp is supplied; `timezone varchar` nullable; `createdAt timestamptz` | FR41–FR43. `YYYY-MM-DD` stored as-is; timestamp+offset → local date in `timezone` if given, else in the supplied offset. Native `Intl` for IANA validation/conversion — no date library. |
+| Concurrency | Insert-only writes; one transaction per bulk request; metadata never mutated on write; PRs computed on read | No contention or locks needed; satisfies FR5/FR9/NFR9/NFR10 by construction. Verified by a ≥10-parallel-request e2e test. |
+| PR computation | One SQL query per range over `workout_entry ⋈ workout_set` filtered by `(userId, exerciseKey, workoutDate range)`; top row per metric ordered by metric DESC, `workoutDate` ASC, `id` ASC | NFR5 (DB-side), FR25 tie-break (earliest). Epley = `weightKg * (1 + reps / 30.0)`. |
+| Indexes | `workout_entry (userId, workoutDate DESC, id DESC)`; `workout_entry (userId, exerciseKey, workoutDate)`; `workout_set (entryId)`; unique `exercise (normalizedName)` | History keyset + filters; PR range scans; join. |
+| Partial-name filter | `exerciseKey ILIKE '%' \|\| escaped \|\| '%'` within the user's index range | Worst case scans one user's rows; validated by benchmark. `pg_trgm` deferred. |
+| Pagination | Keyset on `(workoutDate, id)`; cursor = base64url JSON `{ d, id }` + HMAC-SHA256 (`CURSOR_SECRET`) | Constant latency at any depth (NFR4); stateless (NFR8); tamper → `INVALID_CURSOR` (FR38). |
+| Migrations | Generated with TypeORM CLI from entities (CLAUDE.md post-generation edits) into the owning module (`src/<feature>/migrations/`); the shared DataSource options load them by glob (`**/migrations/*.{ts,js}`, entities by `**/*.entity.{ts,js}`) with `migrationsRun: true` — no registration step | Applied automatically on app/seed start (NFR13); no separate Docker migration step. |
+| Seeding | `seed:exercises` — idempotent upsert from `src/exercise/data/exercises.json` (shares DataSource options, so it also applies pending migrations); `seed:perf` — ≥50k entries for one user + background users | FR49; Journey 4 "seed data available". |
+| Caching | None | Not needed at target scale. |
+
+### Authentication & Security
+
+| Decision | Choice |
+|---|---|
+| Authentication | None (brief). `userId` path param validated as UUID. |
+| HTTP hardening | `helmet` 7.1.0, `compression` 1.7.4. |
+| CORS | `WHITELIST_DOMAINS` regex whitelist (ported from `be-test`); no `Origin` → allowed; rejected → `403 CORS_ORIGIN_NOT_ALLOWED`. |
+| Rate limiting | `@nestjs/throttler` 5.1.2 global guard (`THROTTLE_TTL` ms, `THROTTLE_LIMIT`); `/health` skipped; → `429 RATE_LIMITED`. |
+| Body limit | `BODY_LIMIT` (default `1mb`) on the JSON parser → `413 PAYLOAD_TOO_LARGE` (NFR16). |
+| Injection | TypeORM bound parameters only; LIKE metacharacters (`%`, `_`, `\`) escaped in the repository (NFR15). |
+| Error hygiene | Responses carry only code/message/details/requestId; stack traces and SQL go to logs only (FR40/NFR17). |
+| Secrets | Env only; `.env.example` with placeholders (NFR18). |
+
+### API & Communication Patterns
+
+| Decision | Choice |
+|---|---|
+| Style | REST/JSON, endpoints and payloads exactly as the PRD defines; no inter-service communication. |
+| Versioning | `setGlobalPrefix('api/v1', { exclude: ['health'] })`. |
+| Health | `GET /health` (unversioned) via `@nestjs/terminus` 10.2.3 `TypeOrmHealthIndicator`. |
+| Response shapes | `POST` → `201 { data: Entry[] }`; history → `{ data, pagination: { nextCursor, limit, hasMore }, meta: { unit, message? } }`; PRs → `{ data: { current, comparison? }, meta: { unit, message? } }`. |
+| Unit conversion | Services work in kg only; response mappers convert to the requested/original unit and round to 2 dp. |
+| Error codes | `ErrorCodeEnum`: `VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `INVALID_CURSOR`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`. |
+| Error flow | Services throw `DomainException(code, message, details?)`; one global `AllExceptionsFilter` maps domain errors, `HttpException`s (incl. throttler/CORS/404) and unknown errors to the envelope `{ error: { code, message, details[], requestId } }`. |
+| Validation | Global `ValidationPipe({ whitelist, forbidNonWhitelisted, transform })` with an `exceptionFactory` that flattens nested errors into field paths (`entries[1].sets[0].unit`), each detail `{ field, issue, code }`. Top-level code is `UNSUPPORTED_UNIT` only when every detail is an unsupported unit; otherwise `VALIDATION_ERROR`. `ArrayMaxSize` breaches (entries > `MAX_ENTRIES_PER_REQUEST`, sets > `MAX_SETS_PER_ENTRY`) → `413 PAYLOAD_TOO_LARGE`. |
+| Cross-field checks | Class-level validator on query DTOs: `from > to` or unparseable range dates → `INVALID_DATE_RANGE`. |
+| Unit registry | Code constant (unit code → factor to kg, 1 lb = 0.45359237 kg), injected via `UnitConversionService`; drives `@IsSupportedUnit()`, conversion, Swagger enums and error messages. |
+| API docs | `@nestjs/swagger` 7.3.0 decorators on DTO + response classes; shared error-envelope schema; served at `/api/docs`. |
+
+### Frontend Architecture
+
+Not applicable (headless API).
+
+### Infrastructure & Deployment
+
+| Decision | Choice |
+|---|---|
+| Runtime | Node 26 LTS (`node:26-alpine`), multi-stage `Dockerfile`, production deps only, non-root user. |
+| Local orchestration | `docker-compose.yml`: `db` (`postgres:18-alpine`, `pg_isready` healthcheck, named volume) + `api` (`depends_on: db: service_healthy`, command `node dist/scripts/seed-exercises.js && node dist/main.js`, `stop_grace_period`). |
+| Configuration | `@nestjs/config` 3.2.0 with `validate()` over a typed class-validator `EnvironmentVariables` class; invalid config fails startup (FR45). Vars: `NODE_ENV` (`development`/`production`/`test`, default `production`; development = human-readable logs, otherwise JSON), `PORT`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `WORKOUT_DB_SCHEMA`, `LOG_LEVEL`, `BODY_LIMIT`, `MAX_ENTRIES_PER_REQUEST`, `MAX_SETS_PER_ENTRY`, `CURSOR_SECRET`, `THROTTLE_TTL`, `THROTTLE_LIMIT`, `WHITELIST_DOMAINS`. |
+| Logging | `nest-winston` 1.9.4 + `winston` 3.11.0 (be-test's `logger.config.ts`). Console transport only: one JSON object per line (`format.timestamp()` + `format.json()`) outside development, be-test's text format in development. Nest's `Logger` delegates to it (`app.useLogger`). One line per request (`message: 'request completed'`, `requestId`, `method`, `path` (never the query string, which can carry cursors), `statusCode`, `durationMs`, `userId` when the path has `/users/:userId`). In development, be-test's text format appends these fields as JSON. Request bodies and headers are never logged. `LOG_LEVEL` uses winston levels plus `silent` (FR47, NFR23–NFR25). |
+| Request ID | `requestLoggerMiddleware` (first Express middleware): incoming `x-request-id` (reused only if ≤ 128 chars) or `randomUUID()`, stored in `res.locals.requestId`, echoed in the `x-request-id` response header, logged in the request line and used by the error filter (NFR24). |
+| Bootstrap order | One `configureApp(app)` in `src/shared/config/app-setup.config.ts`, shared by `main.ts` and `TestHelper`. App created with `{ bufferLogs: true, bodyParser: false }`. Order: `useLogger(winston)` → `requestLoggerMiddleware` → helmet → compression → `useBodyParser('json', { limit: BODY_LIMIT })` → CORS → global `ValidationPipe` → `api/v1` prefix → Swagger → shutdown hooks. The request-ID middleware runs first so body-parser (400/413) and CORS (403) rejections carry the ID and get a log line. |
+| Graceful shutdown | `app.enableShutdownHooks()`; Docker `stop_grace_period` (NFR14). |
+| Testing infra | Jest 29.7 + ts-jest 29.1 + Supertest 6.3 (be-test pins); e2e via `@testcontainers/postgresql` 12.2.2 (Jest global setup starts `postgres:18-alpine`, app init applies migrations, exercises seeded; tables truncated between suites); throttler limit raised in the harness except for its dedicated test. `npm test` runs unit + e2e (FR52, NFR28). |
+| CI | GitHub Actions on push/PR: `npm ci` → lint → type-check → unit → e2e (Testcontainers on the runner's Docker). |
+| Benchmark | `scripts/benchmark.ts`: dependency-free; N requests per scenario via `fetch`; p50/p95 from `performance.now()`; prints a Markdown table for the README (NFR6). |
+| Scaling | Stateless API + signed cursors → horizontal scaling without code changes (documented only). |
+
+### Decision Impact Analysis
+
+**Implementation Sequence:**
+1. Scaffold + post-scaffold alignment (starter story), env validation, winston logging + request ID, error envelope/filter, throttler, CORS, helmet, Swagger, health.
+2. Docker Compose + Dockerfile; TypeORM DataSource with `migrationsRun`; Testcontainers harness; CI workflow.
+3. Units module (registry + `UnitConversionService` + `@IsSupportedUnit()`) with unit tests.
+4. Exercise metadata module (entities, generated migration, repository, `exercises.json` + seed).
+5. Workout logging (entities, generated migration, repository, bulk transactional create, date rule, normalization).
+6. Workout history (filters, keyset cursor, unit conversion on read, empty-result message).
+7. Personal records (SQL aggregation, tie-break, range + comparison, empty-range handling).
+8. Performance seed + benchmark; concurrency e2e test; README + AI_WORKFLOW.md.
+
+**Cross-Component Dependencies:**
+- The unit registry feeds DTO validation, write normalization, read conversion, PR responses and Swagger — build it before any endpoint.
+- The error envelope and `ErrorCodeEnum` must exist before the first endpoint so every story uses them.
+- The `exerciseKey` normalization function is shared by logging (write), PR lookup (exact) and history (partial), and must be identical in the seed for `exercise.normalizedName`.
+- The shared DataSource options (incl. `migrationsRun`) are used by the app, seed scripts, the TypeORM CLI and the Testcontainers harness.
+- The request ID from the first-position request-logger middleware (`res.locals.requestId`) is consumed by the error filter and response header.
+- Keyset ordering `(workoutDate DESC, id DESC)` depends on UUID v7 and on the history index; changing either breaks pagination stability.
+
+## Implementation Patterns & Consistency Rules
+
+### Pattern Categories Defined
+
+**Critical conflict points identified:** 14 — DB naming, index naming, file naming, class naming, test location, repository shape, transaction ownership, numeric/date mapping, response mapping, config access, JSON formats, null handling, error raising, logging.
+
+CLAUDE.md rules (types/interfaces, lodash, `.reduce`/`.map`, params objects > 4 args, caller-first ordering, boolean predicates, helper placement, repositories, migrations) are **binding and not repeated here**; this section adds only what CLAUDE.md leaves open.
+
+### Naming Patterns
+
+**Database Naming Conventions:**
+- Tables: singular `snake_case` — `workout_entry`, `workout_set`, `exercise`, `exercise_muscle_group`.
+- Columns: `camelCase`, quoted (TypeORM default, no custom naming strategy) — `"userId"`, `"workoutDate"`, `"weightKg"`, `"createdAt"`. Matches the CLAUDE.md migration example.
+- Foreign keys: `<relation>Id` — `"entryId"`, `"exerciseId"`.
+- Constraint/index names: explicit, `<TYPE>_<table>_<columns>` — `PK_workout_entry_id`, `FK_workout_set_entryId`, `IDX_workout_entry_userId_workoutDate_id`, `UQ_exercise_normalizedName` — set via `@Index('…')` / `primaryKeyConstraintName` / `foreignKeyConstraintName`, so generated migrations are readable and diffs stable (matches the CLAUDE.md `PK_category_code` example).
+
+**API Naming Conventions:**
+- Paths: plural, kebab-case resources — `/users/:userId/workouts`, `/users/:userId/personal-records`.
+- Route params: `camelCase` (`:userId`). Query params: `camelCase` (`muscleGroup`, `compareFrom`, `compareTo`).
+- Headers: `x-request-id` only (lowercase on the wire).
+- Muscle-group values and unit codes: lowercase snake (`shoulders`, `upper_back`, `kg`, `lb`).
+
+**Code Naming Conventions:**
+- Files: kebab-case + role suffix — `workout-entry.entity.ts`, `workout-entry.repository.ts`, `workout.service.ts`, `workout.controller.ts`, `create-workout.dto.ts`, `workout-entry-response.dto.ts`, `workout-entry-response.mapper.ts`, `error-code.enum.ts`, `history-filter.type.ts`, `exercise.constant.ts`, `exercise-name.helper.ts`, `workout.module.ts`.
+- Classes: PascalCase + role — `WorkoutEntryEntity`, `WorkoutEntryRepository`, `WorkoutService`, `WorkoutController`, `CreateWorkoutDto`, `WorkoutHistoryQueryDto`, `WorkoutEntryResponseDto`, `WorkoutEntryResponseMapper`, `DomainException`, `AllExceptionsFilter`.
+- Request DTOs end `…Dto`; response DTOs end `…ResponseDto`; query DTOs end `…QueryDto`.
+- Constants: `UPPER_SNAKE_CASE` in `*.constant.ts` — `UNIT_REGISTRY`, `LB_TO_KG`.
+- Functions/variables: `camelCase`; booleans per CLAUDE.md (`isEmpty`, `hasMore`).
+
+### Structure Patterns
+
+**Project Organization:**
+- Feature modules (`be-test` layout): `src/<feature>/{<feature>.module.ts, http/controllers, http/dto, http/mappers, services, repositories, entities, migrations, types, enums, constants, helpers, data, tests}` — create only the folders a feature uses.
+- Shared code: `src/shared/` — `config/` (env validation, logger/throttler/CORS/Swagger config), `database/` (shared data-source options, CLI data source), filters, exceptions, enums, helpers, transformers, tests harness. Migrations live in each feature module (`src/<feature>/migrations/`), discovered by glob.
+- Type files live only in the module-level `types/` folder (`src/<feature>/types/`, `src/shared/types/`) — never nested in sub-folders such as `config/types/` or `http/types/`. Same for `enums/`.
+- Tests live in `src/<feature>/tests/` (not co-located): unit `*.spec.ts`, e2e `*.e2e-spec.ts`, mocks in `tests/mocks/`, per-feature `<feature>-test.helper.ts` used via `TestHelper.getTestHelperModule`.
+- Scripts (`seed-exercises.ts`, `seed-perf.ts`, `benchmark.ts`) in `src/scripts/` so they compile into `dist/scripts/`.
+
+**Layer Responsibilities:**
+- **Controller:** route, Swagger decorators, DTO binding, calls one service method, passes the result through a response mapper. No business logic, no unit conversion.
+- **Service:** business rules (normalization to kg, date rule, PR comparison/deltas) and **transaction boundaries**; works only in kg and plain types. May inject `DataSource` **solely** to open transactions. No HTTP types, no `QueryBuilder`/SQL/`manager.query`, no `process.env`.
+- **Repository:** all DB access for **its own entity only**. Repositories never inject other repositories or services. A read that needs a join (PR aggregation, muscle-group filter) is a QueryBuilder query inside the repository of the entity being returned — `WorkoutSetRepository` for PR rows, `WorkoutEntryRepository` for history. Returns entities or `…Type` rows, never DTOs.
+- **Response mapper (`http/mappers`):** entity/type → `…ResponseDto`, unit conversion via `UnitConversionService`, 2-dp rounding. The only place rounding happens.
+
+**Repository Shape:**
+- Custom repository classes **extend `Repository<Entity>`**, registered as providers:
+  `constructor(dataSource: DataSource) { super(WorkoutEntryEntity, dataSource.createEntityManager()); }`
+  so built-in methods (`find`, `exists`, `insert`) are available directly and `manager.withRepository(repo)` works inside transactions.
+
+**Transactions:**
+- Opened in the service with `this.dataSource.transaction(async manager => { … })`. Inside the callback, bind each repository to the transaction with `manager.withRepository(this.<repo>)` and use only those bound instances.
+- Repository methods are written transaction-agnostic (they use `this`, which is the bound instance when called via `withRepository`), so the same method works inside and outside a transaction.
+- One transaction per use case (e.g. one bulk `logWorkout` call); no nested transactions.
+
+```typescript
+// workout.service.ts
+async logWorkout(params: LogWorkoutParamsType): Promise<WorkoutEntryEntity[]> {
+    const entries = this.buildEntries(params);
+
+    return this.dataSource.transaction(async manager => {
+        const entryRepository = manager.withRepository(this.workoutEntryRepository);
+        const setRepository = manager.withRepository(this.workoutSetRepository);
+
+        const savedEntries = await entryRepository.insertMany(entries);
+        const savedSets = await setRepository.insertMany(this.buildSets(savedEntries, params));
+
+        return this.attachSets(savedEntries, savedSets);
+    });
+}
+```
+
+### Format Patterns
+
+**API Response Formats:**
+- Success: always wrapped — `{ data, meta?, pagination? }` (shapes fixed in Core Decisions). No bare arrays.
+- Error: always `{ error: { code, message, details, requestId } }`; `details` is `[]` when none, each `{ field, issue, code }`.
+- Status codes: `201` create, `200` reads (including empty results), `400/403/404/413/429/500` per the error table. Never `204`; never `404` for an empty result.
+
+**Data Exchange Formats:**
+- JSON fields: `camelCase`.
+- Calendar dates (`date`, `workoutDate`, `from`, `to`, PR `date`): `YYYY-MM-DD` strings.
+- Instants (`createdAt`, `performedAt`): ISO-8601 UTC with `Z` — `2026-11-24T14:30:00.000Z`.
+- Weights/volumes/e1RM: JSON numbers rounded to 2 dp; percentages rounded to 2 dp; reps integers.
+- Nulls: nullable fields are always present as `null` (`exercise: null`, PR record `null`, `nextCursor: null`); optional `meta.message` is omitted when not applicable.
+
+**Persistence ↔ Code Mapping (mandatory):**
+- `numeric` columns use a shared `NumericColumnTransformer` (`src/shared/transformers`) → JS `number`. Never `parseFloat` ad hoc.
+- `date` columns stay `string` (`YYYY-MM-DD`) in entities and types; never wrap in `new Date()` (timezone shift).
+- `timestamptz` columns map to `Date`; serialize with `.toISOString()`.
+- Exercise names are normalized only via `normalizeExerciseName()` in `src/exercise/helpers/exercise-name.helper.ts` (shared by logging, PRs, history, seed).
+
+**Typed config classes:**
+- class-validator/class-transformer classes that rely on implicit conversion declare explicit property types (`PORT: number = 3000`) so `design:type` metadata is emitted.
+
+**Configuration Access:**
+- Inject `ConfigService<EnvironmentVariables, true>` and read typed keys. `process.env` is read only in `src/shared/config` validation, `src/shared/database` data-source options, and each migration's `schema` constant.
+
+### Communication Patterns
+
+**Event System Patterns:** N/A — no events or message bus in v1.
+
+**State Management Patterns:** N/A — stateless request/response; no in-process caches or singletons holding request data.
+
+**Logging Patterns:**
+- Use Nest's `Logger` with context = class name (`private readonly logger = new Logger(WorkoutService.name)`); it delegates to the winston logger set by `configureApp()`. No `console.*`.
+- Levels: `error` — unhandled/5xx (logged once, in `AllExceptionsFilter`, with stack); `warn` — notable recoverable conditions; `info` — automatic request log only; `debug` — query timings and diagnostics.
+- Log structured fields, not interpolated strings: `this.logger.log({ message: 'Workout logged', userId, entryCount })` (nest-winston spreads the object into the JSON line). Never log request bodies, secrets or full cursors.
+
+### Process Patterns
+
+**Error Handling Patterns:**
+- Validation errors come only from DTOs + `ValidationPipe`; services assume valid input.
+- Domain errors are raised only as `throw new DomainException(ErrorCodeEnum.X, message, details?)` — never `throw new BadRequestException(...)` or raw `Error` for expected cases.
+- Only `AllExceptionsFilter` builds error responses; controllers never catch-and-format.
+- No `try/catch` that swallows errors; catch only to convert to a `DomainException` (e.g. cursor decode failure → `INVALID_CURSOR`).
+- User-facing messages: one sentence, no internals; supported units listed from the registry.
+
+**Validation Timing:**
+- Shape/format/range at the DTO boundary (class-validator, `@Type()` for nested arrays, `@ValidateNested({ each: true })`).
+- Cross-field rules (`from ≤ to`, compare range pairs) via class-level validators on the query DTOs.
+- Business invariants (none beyond the above in v1) in services.
+
+**Loading State Patterns:** N/A (no UI).
+
+**Retry Patterns:** No automatic retries in the API; client retries may duplicate entries (accepted in v1, idempotency deferred).
+
+### Enforcement Guidelines
+
+**All AI Agents MUST:**
+- Follow CLAUDE.md and this section; when they conflict, CLAUDE.md wins and the conflict is reported.
+- Keep SQL/QueryBuilder inside repositories and rounding inside response mappers.
+- Open transactions only in services, and use only repositories bound with `withRepository` inside them.
+- Use `NumericColumnTransformer`, string `date` columns, and `normalizeExerciseName()` — no ad hoc equivalents.
+- Raise expected errors only via `DomainException` + `ErrorCodeEnum`; add new codes to the enum, the Swagger schema and the README table together.
+- Read units only from `UNIT_REGISTRY` via `UnitConversionService` — never hardcode `'kg' | 'lb'` outside the registry.
+- Generate migrations (never hand-write) into the owning module's `migrations/` folder, one module's entity changes per migration, and apply the CLAUDE.md post-generation edits.
+- Add or update tests in the feature's `tests/` folder with every behavior change.
+
+**Pattern Enforcement:**
+- Automated: `npm run lint` (ESLint + Prettier), `tsc --noEmit` (strict), `npm test` — all run in CI and must pass.
+- Review: `bmad-code-review` on each story checks this section and CLAUDE.md; violations are fixed in the story, not deferred.
+- Changes to patterns: update this document first, then the code.
+
+### Pattern Examples
+
+**Good Examples:**
+
+```typescript
+// workout-set.entity.ts
+@Column({ type: 'numeric', precision: 12, scale: 6, transformer: new NumericColumnTransformer() })
+weightKg: number;
+
+@Column({ type: 'date' })
+workoutDate: string; // 'YYYY-MM-DD', never Date
+```
+
+```typescript
+// personal-record.service.ts
+if (isEmpty(records)) {
+    return { current: null, isEmpty: true };
+}
+throw new DomainException(ErrorCodeEnum.INVALID_DATE_RANGE, "'from' must be on or before 'to'.", [
+    { field: 'from', issue: 'After to', code: ErrorCodeEnum.INVALID_DATE_RANGE }
+]);
+```
+
+```typescript
+// workout.controller.ts
+@Post()
+@HttpCode(HttpStatus.CREATED)
+async create(@Param() { userId }: UserParamDto, @Body() dto: CreateWorkoutDto) {
+    const entries = await this.workoutService.logWorkout({ userId, ...dto });
+    return { data: entries.map(entry => this.responseMapper.toResponse(entry)) };
+}
+```
+
+**Anti-Patterns:**
+- `this.dataSource.query('SELECT …')` or `createQueryBuilder()` in a service.
+- A repository injecting another repository, or calling `dataSource.transaction` itself.
+- A service calling `manager.query(...)`, `manager.createQueryBuilder(...)` or `manager.find(...)` directly; inside a transaction use repositories bound with `withRepository`.
+- Calling the injected (unbound) repository inside a transaction callback — the write escapes the transaction.
+- `Number(row.weightKg)` / `parseFloat` scattered across services.
+- `new Date(entry.workoutDate)` — shifts the day in non-UTC environments.
+- `Math.round(x * 100) / 100` in a service or repository.
+- `throw new BadRequestException('bad unit')` — bypasses the error code catalog.
+- `if (unit === 'lb')` anywhere outside the unit registry.
+- `process.env.MAX_SETS_PER_ENTRY` inside a DTO or service.
+- `groupBy(sets, 'entryId')` — use `groupBy(sets, set => set.entryId)` (CLAUDE.md).
+
+## Project Structure & Boundaries
+
+### Complete Project Directory Structure
+
+```
+workout-logging/
+├── README.md                          # architecture (Mermaid diagram), setup, API, schema, timezone strategy, trade-offs, benchmark table, estimate vs actual
+├── AI_WORKFLOW.md                     # tools, corrections, rejections, prompting strategy
+├── CLAUDE.md
+├── package.json                       # scripts: build, start, start:dev, start:prod, lint, typecheck, test, test:unit, test:e2e,
+│                                      #          migration:generate, migration:run, seed:exercises, seed:perf, benchmark
+├── package-lock.json
+├── nest-cli.json                      # keeps be-test's **/*.json asset rule (copies exercises.json to dist/)
+├── tsconfig.json                      # strict, ~* → src/*
+├── tsconfig.build.json
+├── jest.json                          # unit: *.spec.ts (be-test)
+├── jest-e2e.json                      # e2e: *.e2e-spec.ts, setupFiles: e2e-env, globalSetup/globalTeardown (Testcontainers)
+├── .eslintrc.js                       # be-test's ESLint 8 config, verbatim
+├── .prettierrc
+├── .env.example
+├── .gitignore
+├── .dockerignore
+├── Dockerfile                         # multi-stage, node:26-alpine, non-root
+├── docker-compose.yml                 # db (postgres:18-alpine) + api
+├── .github/
+│   └── workflows/
+│       └── ci.yml                     # npm ci → lint → typecheck → test:unit → test:e2e
+└── src/
+    ├── main.ts                        # NestFactory.create({ bufferLogs, bodyParser: false }) → configureApp(app) → listen(PORT)
+    ├── app.module.ts                  # ConfigModule, LoggerModule, TypeOrmModule, ThrottlerModule (+APP_GUARD), feature modules, APP_FILTER
+    │
+    ├── shared/
+    │   ├── config/
+    │   │   ├── environment-variables.ts             # EnvironmentVariables class (class-validator) + validate()
+    │   │   ├── app-setup.config.ts                  # configureApp(app): winston logger, request-ID middleware first, helmet, compression, body limit, CORS,
+    │   │   │                                        #   ValidationPipe, prefix api/v1 (exclude health), Swagger, shutdown hooks
+    │   │   ├── logger.config.ts                     # be-test winston config (JSON console) + requestLoggerMiddleware, resolveRequestId, extractUserId
+    │   │   ├── throttler.config.ts                  # ThrottlerModule.forRootAsync from ConfigService
+    │   │   ├── cors.config.ts                       # origin callback using WHITELIST_DOMAINS → 403 DomainException
+    │   │   └── swagger.config.ts                    # DocumentBuilder + error envelope schema
+    │   ├── database/
+    │   │   ├── data-source-options.ts               # env, schema, entities '**/*.entity.{ts,js}', migrations '**/migrations/*.{ts,js}', migrationsRun: true
+    │   │   └── data-source.ts                       # DataSource for the TypeORM CLI
+    │   ├── enums/
+    │   │   └── error-code.enum.ts                   # ErrorCodeEnum
+    │   ├── exceptions/
+    │   │   └── domain.exception.ts                  # DomainException(code, message, details?)
+    │   ├── filters/
+    │   │   └── all-exceptions.filter.ts             # single error envelope; logs 5xx with stack
+    │   ├── validation/
+    │   │   └── validation-exception.factory.ts      # flattens ValidationError tree → field paths; UNSUPPORTED_UNIT / PAYLOAD_TOO_LARGE rules
+    │   ├── transformers/
+    │   │   └── numeric-column.transformer.ts        # NumericColumnTransformer
+    │   ├── types/
+    │   │   ├── error-detail.type.ts                 # { field, issue, code }
+    │   │   ├── error-response.type.ts               # { error: { code, message, details, requestId } }
+    │   │   └── test-helper-options.type.ts          # TestHelper.initialize options
+    │   ├── http/
+    │   │   └── dto/
+    │   │       ├── user-param.dto.ts                # UserParamDto { @IsUUID() userId }
+    │   │       ├── error-response.dto.ts            # Swagger schema for the envelope
+    │   │       ├── error-body-response.dto.ts       # nested envelope body
+    │   │       └── error-detail-response.dto.ts     # { field, issue, code }
+    │   ├── helpers/
+    │   │   └── array.helper.ts                      # convertToRegexWhiteList (ported from be-test)
+    │   └── tests/
+    │       ├── test.helper.ts                       # TestHelper (ported; calls configureApp; overrideBuilder + extra controllers)
+    │       ├── e2e-env.setup.ts                     # Jest setupFiles: test env vars (silent logs, high throttle limit, 1kb body)
+    │       ├── mocks/
+    │       │   └── error-probe.controller.ts        # test-only routes for 500 / 429 / 400
+    │       ├── database-test.helper.ts              # truncate tables between suites
+    │       ├── global-setup.ts                      # start PostgreSqlContainer, export DB_* env
+    │       ├── global-teardown.ts                   # stop container
+    │       ├── error-envelope.e2e-spec.ts           # 404, 413 body limit, 429 throttle, 403 CORS, 500 hygiene, x-request-id, migrations applied
+    │       └── all-exceptions.filter.spec.ts
+    │
+    ├── health/
+    │   ├── health.module.ts                         # TerminusModule
+    │   ├── http/
+    │   │   └── controllers/
+    │   │       └── health.controller.ts             # GET /health, @SkipThrottle()
+    │   └── tests/
+    │       └── health.e2e-spec.ts
+    │
+    ├── unit/
+    │   ├── unit.module.ts                           # exports UnitConversionService
+    │   ├── constants/
+    │   │   └── unit-registry.constant.ts            # UNIT_REGISTRY { kg: 1, lb: 0.45359237 }, SUPPORTED_UNIT_CODES
+    │   ├── services/
+    │   │   └── unit-conversion.service.ts           # toKg, fromKg, isSupported, supportedCodes
+    │   ├── validators/
+    │   │   └── is-supported-unit.validator.ts       # @IsSupportedUnit() — reads SUPPORTED_UNIT_CODES
+    │   └── tests/
+    │       ├── unit-conversion.service.spec.ts      # round-trips, precision ≤ 0.001 kg, unknown unit
+    │       └── is-supported-unit.validator.spec.ts
+    │
+    ├── exercise/
+    │   ├── exercise.module.ts                       # exports ExerciseService
+    │   ├── entities/
+    │   │   ├── exercise.entity.ts                   # ExerciseEntity (name, normalizedName UQ)
+    │   │   └── exercise-muscle-group.entity.ts      # ExerciseMuscleGroupEntity (exerciseId, muscleGroup)
+    │   ├── migrations/
+    │   │   └── <ts>-CreateExerciseTables.ts         # generated; schema constant; name property removed
+    │   ├── repositories/
+    │   │   ├── exercise.repository.ts               # findByNormalizedNames (with muscle groups), upsert
+    │   │   └── exercise-muscle-group.repository.ts  # replaceForExercise
+    │   ├── services/
+    │   │   └── exercise.service.ts                  # resolveMetadata(keys) → Map; seed(definitions) (transaction)
+    │   ├── helpers/
+    │   │   └── exercise-name.helper.ts              # normalizeExerciseName() — shared across modules
+    │   ├── types/
+    │   │   ├── exercise-definition.type.ts          # seed file row shape
+    │   │   └── exercise-metadata.type.ts            # { name, muscleGroups }
+    │   ├── data/
+    │   │   └── exercises.json                       # exercise → muscle-group mapping (configurable data)
+    │   └── tests/
+    │       ├── exercise-name.helper.spec.ts
+    │       └── exercise.service.spec.ts
+    │
+    ├── workout/
+    │   ├── workout.module.ts                        # imports Unit, Exercise; exports WorkoutSetRepository
+    │   ├── http/
+    │   │   ├── controllers/
+    │   │   │   └── workout.controller.ts            # POST/GET /users/:userId/workouts
+    │   │   ├── dto/
+    │   │   │   ├── create-workout.dto.ts            # date, timezone? (@IsTimeZone), entries[] (ArrayMaxSize from env)
+    │   │   │   ├── create-workout-entry.dto.ts      # exerciseName, date?, sets[]
+    │   │   │   ├── create-workout-set.dto.ts        # reps ≥ 1 int, weight ≥ 0, @IsSupportedUnit() unit
+    │   │   │   ├── workout-history-query.dto.ts     # exercise?, from?, to?, muscleGroup?, unit?, limit?, cursor?
+    │   │   │   ├── workout-entry-response.dto.ts
+    │   │   │   ├── workout-set-response.dto.ts
+    │   │   │   └── workout-history-response.dto.ts
+    │   │   └── mappers/
+    │   │       └── workout-entry-response.mapper.ts # unit conversion + 2-dp rounding
+    │   ├── entities/
+    │   │   ├── workout-entry.entity.ts
+    │   │   └── workout-set.entity.ts
+    │   ├── migrations/
+    │   │   └── <ts>-CreateWorkoutTables.ts          # generated; schema constant; name property removed
+    │   ├── repositories/
+    │   │   ├── workout-entry.repository.ts          # insertMany, findHistoryPage (filters + keyset, escapeLike private)
+    │   │   └── workout-set.repository.ts            # insertMany, findByEntryIds, findPersonalRecordRows (PR aggregation)
+    │   ├── services/
+    │   │   ├── workout.service.ts                   # logWorkout (transaction, private date rule, kg normalization), getHistory
+    │   │   └── history-cursor.service.ts            # encode/decode + HMAC verify → INVALID_CURSOR
+    │   ├── types/
+    │   │   ├── log-workout-params.type.ts
+    │   │   ├── history-filter.type.ts
+    │   │   ├── history-cursor.type.ts               # { d, id }
+    │   │   ├── history-page.type.ts
+    │   │   └── personal-record-row.type.ts          # raw aggregation row returned by WorkoutSetRepository
+    │   └── tests/
+    │       ├── mocks/
+    │       ├── workout-test.helper.ts               # builders for payloads, seeding entries
+    │       ├── workout.service.spec.ts              # date rule (midnight/offset/IANA), normalization
+    │       ├── history-cursor.service.spec.ts       # tamper, malformed
+    │       ├── create-workout.e2e-spec.ts           # happy path, atomicity, every validation code, 413 limits
+    │       ├── workout-history.e2e-spec.ts          # filters, combos, unit param, pagination stability, empty + message
+    │       └── workout-concurrency.e2e-spec.ts      # ≥10 parallel same user+exercise
+    │
+    ├── personal-record/
+    │   ├── personal-record.module.ts                # imports Workout, Unit, Exercise
+    │   ├── http/
+    │   │   ├── controllers/
+    │   │   │   └── personal-record.controller.ts    # GET /users/:userId/personal-records
+    │   │   ├── dto/
+    │   │   │   ├── personal-record-query.dto.ts     # exercise, unit?, from?, to?, compareFrom?, compareTo?
+    │   │   │   ├── personal-record-response.dto.ts
+    │   │   │   └── personal-record-comparison-response.dto.ts
+    │   │   └── mappers/
+    │   │       └── personal-record-response.mapper.ts
+    │   ├── services/
+    │   │   └── personal-record.service.ts           # per-range records, comparison deltas (abs + %), empty handling
+    │   ├── enums/
+    │   │   └── personal-record-metric.enum.ts       # MAX_WEIGHT, MAX_VOLUME, BEST_ESTIMATED_1RM
+    │   ├── types/
+    │   │   ├── personal-record.type.ts              # { valueKg, reps, weight, unit, date, entryId }
+    │   │   ├── personal-record-set.type.ts          # three metrics for one range
+    │   │   └── personal-record-comparison.type.ts
+    │   └── tests/
+    │       ├── personal-record.service.spec.ts      # Epley, volume, reps=1, weight=0, ties, mixed units, deltas, empty
+    │       └── personal-record.e2e-spec.ts          # single range, comparison, unit, empty range, INVALID_DATE_RANGE
+    │
+    └── scripts/
+        ├── seed-exercises.ts                        # app context → ExerciseService.seed(exercises.json)
+        ├── seed-perf.ts                             # app context → ≥50k entries for one user + background users
+        └── benchmark.ts                             # fetch-based p50/p95 per scenario → Markdown table
+```
+
+### Architectural Boundaries
+
+**API Boundaries:**
+- External surface (only): `POST`/`GET /api/v1/users/:userId/workouts`, `GET /api/v1/users/:userId/personal-records`, `GET /health`, `GET /api/docs`.
+- Edge pipeline order per request: request-ID + request-log middleware → helmet/compression → body-size limit → CORS → `ThrottlerGuard` → `ValidationPipe` → controller → (any throw) → `AllExceptionsFilter`.
+- No auth boundary in v1; `userId` is a validated UUID path param.
+
+**Component (Module) Boundaries:**
+
+```
+WorkoutModule ──► UnitModule
+      │       └─► ExerciseModule
+      ▲
+PersonalRecordModule ──► UnitModule, ExerciseModule
+HealthModule (Terminus) — independent
+shared/ — imported by everyone; imports no feature module (entities and migrations are discovered by glob)
+```
+
+- `UnitModule` and `ExerciseModule` depend on nothing feature-level.
+- `WorkoutModule` exports only `WorkoutSetRepository` (for PR aggregation); everything else is private to the module.
+- No circular module imports; no `forwardRef`.
+
+**Service Boundaries:**
+- Services call other modules only through their exported services (`UnitConversionService`, `ExerciseService`) — never through another module's repository, except the explicitly exported `WorkoutSetRepository`.
+- Services own transactions (`DataSource.transaction` + `withRepository`); repositories never call each other.
+- Response mappers are the only HTTP-layer components that call `UnitConversionService` for display conversion.
+
+**Data Boundaries:**
+- Each module owns its tables, entities **and migrations**: `exercise`, `exercise_muscle_group` → `src/exercise/migrations/`; `workout_entry`, `workout_set` → `src/workout/migrations/`. TypeORM orders execution by the class-name timestamp.
+- Generation: change one module's entities → `npm run migration:generate -- src/<feature>/migrations/<Name>` → CLAUDE.md post-generation edits. Never mix two modules' changes in one migration.
+- Cross-module reads happen in SQL joins inside the owning repository (`WorkoutEntryRepository` joins exercise tables for the muscle-group filter by `exerciseKey = normalizedName`); no FK between the two modules' tables.
+- No caching layer; no external data sources.
+- Risk to verify in the Testcontainers story: glob loading of `.ts` entities/migrations under ts-jest. In a CommonJS package TypeORM 0.3 `require`s glob matches, which ts-jest handles; the e2e asserts migrations ran. Fallback: explicit entity/migration lists in the data-source options.
+
+### Requirements to Structure Mapping
+
+| FR Group | Location |
+|---|---|
+| Workout Logging (FR1–FR9) | `workout/http/dto/create-workout*.dto.ts`, `workout/services/workout.service.ts`, `workout/repositories/*`, `exercise/helpers/exercise-name.helper.ts`; tests: `create-workout.e2e-spec.ts`, `workout-concurrency.e2e-spec.ts` |
+| Workout History (FR10–FR18) | `workout/http/dto/workout-history-query.dto.ts`, `workout.service.ts#getHistory`, `workout-entry.repository.ts#findHistoryPage`, `history-cursor.service.ts`, `workout-entry-response.mapper.ts`; tests: `workout-history.e2e-spec.ts` |
+| Personal Records (FR19–FR29) | `personal-record/**`, `workout/repositories/workout-set.repository.ts#findPersonalRecordRows`; tests: `personal-record.service.spec.ts`, `personal-record.e2e-spec.ts` |
+| Units & Exercise Metadata (FR30–FR33) | `unit/**`, `exercise/**` incl. `exercise/data/exercises.json` |
+| Validation & Error Handling (FR34–FR40) | `shared/validation`, `shared/filters`, `shared/exceptions`, `shared/enums`, `unit/validators`; tests: `shared/tests/error-envelope.e2e-spec.ts` + per-endpoint e2e |
+| Time & Dates (FR41–FR43) | `create-workout.dto.ts` (`@IsTimeZone()`, date/timestamp format), private date rule in `workout.service.ts`, `workoutDate`/`performedAt` columns |
+| Operations & DX (FR44–FR49) | `Dockerfile`, `docker-compose.yml`, `shared/config/**`, `shared/database/**`, `<feature>/migrations/**`, `health/**`, `scripts/seed-*.ts` |
+| Submission Deliverables (FR50–FR53) | `README.md`, `AI_WORKFLOW.md`, `package.json#test`, `.github/workflows/ci.yml`, `scripts/benchmark.ts` |
+
+**Cross-Cutting Concerns:**
+
+| Concern | Location |
+|---|---|
+| Unit registry | `unit/constants/unit-registry.constant.ts` (sole definition) |
+| Error contract | `shared/enums/error-code.enum.ts`, `shared/exceptions`, `shared/filters`, `shared/validation`, `shared/http/dto/error-response.dto.ts` |
+| Request ID + logging | `shared/config/logger.config.ts` (nest-winston + `requestLoggerMiddleware`), consumed by `shared/filters/all-exceptions.filter.ts` |
+| Rate limiting / CORS | `shared/config/throttler.config.ts`, `shared/config/cors.config.ts`, `shared/helpers/array.helper.ts` |
+| Exercise name normalization | `exercise/helpers/exercise-name.helper.ts` |
+| Numeric mapping | `shared/transformers/numeric-column.transformer.ts` |
+| Configuration | `shared/config/environment-variables.ts`, `shared/database/data-source-options.ts` |
+| Test harness | `shared/tests/*` |
+
+### Integration Points
+
+**Internal Communication:** synchronous in-process calls via Nest DI only (controller → service → repository / exported service). No events, queues or HTTP calls between modules.
+
+**External Integrations:** PostgreSQL only (via TypeORM `pg` driver). No third-party services.
+
+**Data Flow:**
+
+- **Log workout:** request → DTO validation (units via registry, sizes, dates) → `WorkoutService.logWorkout` resolves `workoutDate`, `exerciseKey`, `weightKg` → one transaction: `WorkoutEntryRepository.insertMany` → `WorkoutSetRepository.insertMany` → `ExerciseService.resolveMetadata(keys)` → `WorkoutEntryResponseMapper` (original unit, 2 dp) → `201`.
+- **History:** query DTO (range check, unit) → `HistoryCursorService.decode` → `WorkoutEntryRepository.findHistoryPage` (filters + keyset, `limit + 1` to compute `hasMore`) → `WorkoutSetRepository.findByEntryIds` → `ExerciseService.resolveMetadata` → mapper (requested or original unit) → `HistoryCursorService.encode(last)` → `200` (empty → `meta.message`).
+- **Personal records:** query DTO → `PersonalRecordService` → `WorkoutSetRepository.findPersonalRecordRows` once per range (kg, DB-side top-1 per metric) → deltas computed in service (kg) → mapper (requested unit, 2 dp) → `200` (empty range → `null` + `meta.message`).
+
+### File Organization Patterns
+
+**Configuration Files:** root holds tool configs (`tsconfig*`, `jest*.json`, `.eslintrc.js`, `.prettierrc`, `nest-cli.json`, Docker files, `.env.example`); runtime config code lives in `src/shared/config/`; DB wiring in `src/shared/database/`; migrations in each owning feature module.
+
+**Source Organization:** one Nest module per feature (`unit`, `exercise`, `workout`, `personal-record`, `health`) with the `be-test` sub-layout plus `migrations/` where the module owns tables; cross-cutting code only in `src/shared/`; one type/enum/interface per file in the module-level `types/`/`enums/` folder (CLAUDE.md).
+
+**Test Organization:** per-feature `tests/` folders; unit `*.spec.ts` (no DB), e2e `*.e2e-spec.ts` (real Postgres via Testcontainers, booted through `TestHelper`); shared harness in `src/shared/tests/`.
+
+**Asset Organization:** only data asset is `src/exercise/data/exercises.json`, copied to `dist/` by the `nest-cli.json` `**/*.json` asset rule (ported from `be-test`).
+
+### Development Workflow Integration
+
+**Development Server Structure:** `docker compose up db` + `npm run start:dev` (watch, human-readable winston console); migrations apply on boot; `npm run seed:exercises` once.
+
+**Build Process Structure:** `nest build` → `dist/` (incl. `dist/scripts/*` and `dist/exercise/data/exercises.json`); `npm run lint`, `npm run typecheck`, `npm test` gate CI.
+
+**Deployment Structure:** `docker compose up` builds the multi-stage image and runs `node dist/scripts/seed-exercises.js && node dist/main.js`; the seed's app context applies pending migrations first; `seed:perf` and `benchmark` are run manually against the running stack.
+
+## Architecture Validation Results
+
+### Coherence Validation ✅
+
+**Decision Compatibility:** Node 26 / TS 5.1.3 / Nest 10.0.0 / TypeORM 0.3.20 / PG 18 are compatible via peer ranges (`@nestjs/typeorm` 10.0.2 → `typeorm ^0.3`, `@nestjs/terminus` 10.2.3, `nest-winston` 1.9.4 and `@nestjs/config` 3.2.0 accept Nest 10). All packages are CommonJS, so Jest needs no flags. TypeORM 0.3 provides `EntityManager.withRepository()` and honors `migrationsRun`. PG 18 native `uuidv7()` supports the UUID v7 PK decision. Accepted trade-off: the pinned versions are no longer patched.
+
+**Pattern Consistency:** Patterns implement the decisions: single-entity repositories + service-owned transactions (`withRepository`) fit the bulk-insert atomicity decision; `NumericColumnTransformer` + string `date` columns enforce the precision and timezone decisions; the unit registry rule backs NFR19; naming follows CLAUDE.md (suffixes, one type per file, explicit constraint names matching its migration example).
+
+**Structure Alignment:** Every pattern has a home in the tree (`shared/` for cross-cutting, module-level `types/`/`enums/`, per-module `migrations/`, per-module `tests/`). Module graph is acyclic; `shared/` imports no feature module.
+
+### Requirements Coverage Validation ✅
+
+**Epic/Feature Coverage:** No epics yet; coverage validated against FR groups (see Requirements to Structure Mapping).
+
+**Functional Requirements Coverage:** FR1–FR53 all mapped. Notable: FR9 by insert-only design + concurrency e2e; FR16/FR38 by HMAC keyset cursor; FR25 by `ORDER BY metric DESC, workoutDate ASC, id ASC`; FR31/FR32 by registry + `exercises.json`; FR41–FR43 by `workoutDate`/`performedAt` + private date rule; FR44 by compose + `migrationsRun`; FR52 by `npm test` (Testcontainers).
+
+**Non-Functional Requirements Coverage:** NFR1–NFR6 by indexes, keyset pagination, DB-side PR aggregation, seed + benchmark; NFR7–NFR8 by stateless design (throttler caveat below); NFR9–NFR14 by transactions, `numeric` storage, exact factor, migrations on boot, shutdown hooks; NFR15–NFR18 by bound params + LIKE escaping, body limit, error filter, env secrets; NFR19–NFR22 by registry, data-driven mapping, layering, strict TS; NFR23–NFR25 by nest-winston JSON console + request-ID middleware; NFR26–NFR28 by unit + Testcontainers e2e and deterministic harness; NFR29 by the global `ThrottlerGuard` + CORS whitelist with envelope mapping and e2e tests.
+
+### Implementation Readiness Validation ✅
+
+**Decision Completeness:** All critical decisions recorded with verified versions and rationale; deferred items listed with triggers.
+
+**Structure Completeness:** Full file-level tree, module boundaries, data ownership and FR mapping defined.
+
+**Pattern Completeness:** 14 conflict points addressed with good/anti-pattern examples; enforcement via lint, type-check, tests, CI and per-story code review.
+
+### Gap Analysis Results
+
+**Critical:** none.
+
+**Important (resolved below):**
+1. PRD/architecture drift — throttler, CORS whitelist, `RATE_LIMITED` (429) and `CORS_ORIGIN_NOT_ALLOWED` (403) were not in the PRD.
+2. `AllExceptionsFilter` mapping for non-domain errors (malformed JSON, body-parser limit, unknown route, throttler, CORS) was not specified.
+3. `userId` in request logs (FR47) depends on whether `req.params` is populated when the request line is logged.
+4. PR comparison semantics (delta direction, percentage when the baseline is null/0) not specified.
+5. Throttler uses in-memory storage → limits are per instance, a nuance against NFR8.
+
+**Minor (resolved below):**
+6. Normalization of history query inputs (`exercise`, `muscleGroup`) not stated.
+7. Cursor is not bound to the filter set.
+8. Glob loading of `.ts` entities/migrations under ts-jest — low risk (CommonJS `require`); keep the e2e assertion.
+
+### Validation Issues Addressed
+
+1. **PRD drift:** PRD updated to match — *Rate Limits* and new *CORS* subsections, error-table rows for `403 CORS_ORIGIN_NOT_ALLOWED` and `429 RATE_LIMITED`, and NFR29.
+2. **Filter mapping (non-`DomainException` errors):** Nest forwards Express middleware errors (body-parser, CORS callback) to global filters, so one filter handles all. Nest 10 wraps only body-parser's `SyntaxError` (→ `BadRequestException`); its other rejections (413 `entity.too.large`, 415 `encoding.unsupported` / `charset.unsupported`) reach the filter as `http-errors` objects, whose `status` is trusted only when `expose === true`; an exposed 4xx without its own code maps to `400 VALIDATION_ERROR`. Map by status: `400` (incl. malformed JSON `entity.parse.failed`) → `VALIDATION_ERROR`; `403` from CORS → `CORS_ORIGIN_NOT_ALLOWED`; `404` → `NOT_FOUND`; `413` (`entity.too.large`) → `PAYLOAD_TOO_LARGE`; `429` (`ThrottlerException`) → `RATE_LIMITED`; any other/unknown → `500 INTERNAL_ERROR`. Each mapping is asserted in `shared/tests/error-envelope.e2e-spec.ts`.
+3. **`userId` in logs:** the request-log middleware reads `req.params.userId` when the response finishes; the logging story must assert the field appears in the request log line. Fallback if params are not yet populated: extract with a `/users/([0-9a-f-]{36})/` match on `req.originalUrl`.
+4. **PR comparison:** `comparison = { range: { from, to }, records, delta }` where `delta[metric] = { absolute: current − compare, percentage: (current − compare) / compare × 100 }`, both in the response unit, rounded to 2 dp; `percentage` is `null` when the compare value is `null` or `0`; `absolute` is `null` when either side is `null`. When `compareFrom`/`compareTo` are omitted, `comparison` is absent. Both compare params must be supplied together (`VALIDATION_ERROR` otherwise).
+5. **Throttler storage:** in-memory (default) for v1; limits apply per instance. Documented in README; scale-up path is `@nestjs/throttler` Redis storage.
+6. **History inputs:** `exercise` goes through `normalizeExerciseName()` then LIKE-escaping before `ILIKE`; `muscleGroup` is lowercased and trimmed; unknown muscle group → empty result with message (not an error).
+7. **Cursor scope:** cursor encodes position only; reusing it with different filters returns a valid page for the new filters. Accepted and documented; binding a filter hash is a scale-up option.
+8. **Glob loading:** keep the "migrations applied" assertion in the e2e harness; fallback remains explicit entity/migration lists.
+9. **Stack change (Story 1.1, 2026-11-30):** the Nest 12 CLI generated an ESM-only project that needed Jest ESM workarounds. The author switched to NestJS 10 with be-test's exact pins and its winston logger (JSON console), and Story 1.1 was reworked.
+
+### Architecture Completeness Checklist
+
+**Requirements Analysis**
+
+- [x] Project context thoroughly analyzed
+- [x] Scale and complexity assessed
+- [x] Technical constraints identified
+- [x] Cross-cutting concerns mapped
+
+**Architectural Decisions**
+
+- [x] Critical decisions documented with versions
+- [x] Technology stack fully specified
+- [x] Integration patterns defined
+- [x] Performance considerations addressed
+
+**Implementation Patterns**
+
+- [x] Naming conventions established
+- [x] Structure patterns defined
+- [x] Communication patterns specified
+- [x] Process patterns documented
+
+**Project Structure**
+
+- [x] Complete directory structure defined
+- [x] Component boundaries established
+- [x] Integration points mapped
+- [x] Requirements to structure mapping complete
+
+### Architecture Readiness Assessment
+
+**Overall Status:** READY FOR IMPLEMENTATION
+
+**Confidence Level:** High — small surface, versions verified against the registry and package source, every FR/NFR mapped; `userId` logging is verified (params or URL fallback, e2e-tested). Glob loading under ts-jest has a test assertion and a fallback.
+
+**Key Strengths:**
+- Correctness by construction: normalize on write, aggregate in SQL, convert/round only in mappers.
+- Concurrency solved by design (insert-only + per-request transaction), not by locking.
+- Constant-latency pagination and indexed PR queries targeted at the 50k/user benchmark.
+- Extensibility is demonstrable by diff: new unit = registry entry; new mapping = JSON row.
+- Tight consistency rules (CLAUDE.md + patterns) with anti-pattern examples for AI agents.
+
+**Areas for Future Enhancement:** auth + coach/client authorization; Redis throttler storage; `pg_trgm` if partial-name search degrades; precomputed PR tables/caching; idempotency keys; migrations as a separate deploy job; filter-bound cursors.
+
+### Implementation Handoff
+
+**AI Agent Guidelines:**
+
+- Follow all architectural decisions exactly as documented
+- Use implementation patterns consistently across all components
+- Respect project structure and boundaries
+- Refer to this document for all architectural questions
+
+**First Implementation Priority:**
+
+Port be-test (NestJS 10, exact pins) as described in *Selected Starter*: `package.json` pins, `npm install`, then tooling, logger, throttler, CORS and the `shared/` layout.
