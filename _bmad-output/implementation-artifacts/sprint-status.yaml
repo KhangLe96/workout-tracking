@@ -46,7 +46,7 @@ development_status:
   epic-1: in-progress
   1-1-scaffold-the-service-with-config-logging-error-envelope-and-edge-protection: review
   1-2-database-connection-health-check-and-real-postgres-test-harness: review
-  1-3-one-command-docker-startup-and-ci-pipeline: backlog
+  1-3-one-command-docker-startup-and-ci-pipeline: ready-for-dev
   epic-1-retrospective: optional
 
   # Epic 2: Log Workouts in Any Supported Unit
