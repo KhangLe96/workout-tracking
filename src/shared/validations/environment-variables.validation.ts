@@ -31,6 +31,32 @@ export class EnvironmentVariablesValidation {
     @IsString()
     @IsNotEmpty()
     WHITELIST_DOMAINS: string = 'localhost:*';
+
+    @IsString()
+    @IsNotEmpty()
+    DB_HOST: string = 'localhost';
+
+    @IsInt()
+    @Min(1)
+    @Max(65535)
+    DB_PORT: number = 5432;
+
+    @IsString()
+    @IsNotEmpty()
+    DB_USERNAME: string = 'postgres';
+
+    // no default: a secret
+    @IsString()
+    @IsNotEmpty()
+    DB_PASSWORD!: string;
+
+    @IsString()
+    @IsNotEmpty()
+    DB_NAME: string = 'workout_tracking';
+
+    // used as an SQL identifier, so restrict it
+    @Matches(/^[a-z_][a-z0-9_]*$/)
+    WORKOUT_DB_SCHEMA: string = 'workout';
 }
 
 export function validate(config: Record<string, unknown>): EnvironmentVariablesValidation {

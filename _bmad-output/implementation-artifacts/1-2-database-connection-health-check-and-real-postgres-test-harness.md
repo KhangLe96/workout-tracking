@@ -1,6 +1,6 @@
 # Story 1.2: Database connection, health check and real-Postgres test harness
 
-Status: ready-for-dev
+Status: review
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -33,27 +33,27 @@ so that I can confirm the service is ready, and feature stories can be integrati
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Dependencies and scripts** (AC: 1, 3, 7, 10)
-  - [ ] Add exact pins (no `^`): deps `typeorm` 0.3.20, `@nestjs/typeorm` 10.0.2, `pg` 8.11.3, `@nestjs/terminus` 10.2.3; devDeps `@testcontainers/postgresql` 12.2.2, `ts-node` 10.9.2, `tsconfig-paths` 4.2.0.
-  - [ ] Scripts: `typeorm`, `migration:generate`, `migration:run` (see *Scripts*); `test:e2e` gets `--runInBand` and drops `--passWithNoTests`.
-- [ ] **T2. Config** (AC: 2)
-  - [ ] Add `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `WORKOUT_DB_SCHEMA` to `EnvironmentVariablesValidation`; update `.env.example`.
-- [ ] **T3. DataSource wiring** (AC: 1, 3, 4)
-  - [ ] `src/shared/database/data-source-options.ts` → `getDataSourceOptions()`.
-  - [ ] `src/shared/database/data-source.ts` → default-exported `DataSource` for the CLI.
-  - [ ] `src/shared/config/typeorm.config.ts` → `typeOrmConfig` (`TypeOrmModule.forRootAsync`) with a private schema-creating `dataSourceFactory`; import it in `AppModule`.
-- [ ] **T4. Health endpoint** (AC: 5, 6)
-  - [ ] `src/health/health.module.ts` + `src/health/http/controllers/health.controller.ts`; import `HealthModule` in `AppModule`.
-  - [ ] Add the `ServiceUnavailableException` pass-through to `AllExceptionsFilter` (see *503 and the error filter*).
-- [ ] **T5. e2e harness** (AC: 7, 8)
-  - [ ] `src/shared/tests/global-setup.ts`, `src/shared/tests/global-teardown.ts`; register both in `jest-e2e.json`.
-  - [ ] `src/shared/tests/database-test.helper.ts` (`DatabaseTestHelper.truncateAll()`).
-  - [ ] `e2e-env.setup.ts`: add `WORKOUT_DB_SCHEMA=workout` (do **not** set `DB_*` there).
-- [ ] **T6. Tests** (AC: 4, 5, 6, 9)
-  - [ ] `src/health/tests/health.e2e-spec.ts`: three cases only (see *Testing*).
-- [ ] **T7. Verify** (AC: 10)
-  - [ ] `npm run format && npm run build && npm run lint && npm run typecheck && npm test` all green.
-  - [ ] Manual: start a local Postgres (`docker run --rm -e POSTGRES_PASSWORD=… -p 5432:5432 postgres:18-alpine`), `npm run start:dev`, `curl localhost:3000/health` → 200; stop the DB → 503. Run `npm run migration:run` once to prove the CLI wiring loads (no migrations yet → "No migrations are pending").
+- [x] **T1. Dependencies and scripts** (AC: 1, 3, 7, 10)
+  - [x] Add exact pins (no `^`): deps `typeorm` 0.3.20, `@nestjs/typeorm` 10.0.2, `pg` 8.11.3, `@nestjs/terminus` 10.2.3; devDeps `@testcontainers/postgresql` 12.2.2, `ts-node` 10.9.2, `tsconfig-paths` 4.2.0.
+  - [x] Scripts: `typeorm`, `migration:generate`, `migration:run` (see *Scripts*); `test:e2e` gets `--runInBand` and drops `--passWithNoTests`.
+- [x] **T2. Config** (AC: 2)
+  - [x] Add `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `WORKOUT_DB_SCHEMA` to `EnvironmentVariablesValidation`; update `.env.example`.
+- [x] **T3. DataSource wiring** (AC: 1, 3, 4)
+  - [x] `src/shared/database/data-source-options.ts` → `getDataSourceOptions()`.
+  - [x] `src/shared/database/data-source.ts` → default-exported `DataSource` for the CLI.
+  - [x] `src/shared/config/typeorm.config.ts` → `typeOrmConfig` (`TypeOrmModule.forRootAsync`) with a private schema-creating `dataSourceFactory`; import it in `AppModule`.
+- [x] **T4. Health endpoint** (AC: 5, 6)
+  - [x] `src/health/health.module.ts` + `src/health/http/controllers/health.controller.ts`; import `HealthModule` in `AppModule`.
+  - [x] Add the `ServiceUnavailableException` pass-through to `AllExceptionsFilter` (see *503 and the error filter*).
+- [x] **T5. e2e harness** (AC: 7, 8)
+  - [x] `src/shared/tests/global-setup.ts`, `src/shared/tests/global-teardown.ts`; register both in `jest-e2e.json`.
+  - [x] `src/shared/tests/database-test.helper.ts` (`DatabaseTestHelper.truncateAll()`).
+  - [x] `e2e-env.setup.ts`: add `WORKOUT_DB_SCHEMA=workout` (do **not** set `DB_*` there).
+- [x] **T6. Tests** (AC: 4, 5, 6, 9)
+  - [x] `src/health/tests/health.e2e-spec.ts`: three cases only (see *Testing*).
+- [x] **T7. Verify** (AC: 10)
+  - [x] `npm run format && npm run build && npm run lint && npm run typecheck && npm test` all green.
+  - [x] Manual: start a local Postgres (`docker run --rm -e POSTGRES_PASSWORD=… -p 5432:5432 postgres:18-alpine`), `npm run start:dev`, `curl localhost:3000/health` → 200; stop the DB → 503. Run `npm run migration:run` once to prove the CLI wiring loads (no migrations yet → "No migrations are pending").
 
 ## Dev Notes
 
@@ -325,12 +325,46 @@ Determinism (NFR28): no sleeps, no order dependence; the down case uses its own 
 
 ### Agent Model Used
 
-{{agent_model_name_version}}
+Claude Opus 5.5 (claude-opus-5-5)
 
 ### Debug Log References
+
+- Red check: with the original `AllExceptionsFilter` restored, the down case fails (`Expected: 503, Received: 500`); with the pass-through it passes.
+- Manual run used port 55432 for Postgres (5432 already taken by another local container); DB vars passed on the command line override `.env`.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- T1: Pinned `typeorm` 0.3.20, `@nestjs/typeorm` 10.0.2, `pg` 8.11.3, `@nestjs/terminus` 10.2.3; dev `@testcontainers/postgresql` 12.2.2, `ts-node` 10.9.2, `tsconfig-paths` 4.2.0. Added `typeorm`, `migration:generate`, `migration:run`; `test:e2e` now `--runInBand` without `--passWithNoTests`. `-d` in the shared `typeorm` script works for both `migration:run` and `migration:generate` (verified).
+- T2: Six DB vars added to `EnvironmentVariablesValidation`; `DB_PASSWORD` has no default, so a missing value fails startup with `Invalid environment variable DB_PASSWORD: …` (verified). `.env.example` uses `DB_PASSWORD=change-me`.
+- T3: `getDataSourceOptions()` reuses `validate(process.env)`. Globs are absolute and use the running file's extension (`.ts` under ts-jest/ts-node, `.js` in `dist/`) instead of the literal `{ts,js}`, because `dist/` contains `*.d.ts` files that would be `require`d. `typeOrmConfig` uses a private `createDataSource` that runs `CREATE SCHEMA IF NOT EXISTS` on a short-lived connection before returning the real DataSource (AC 4).
+- The TypeORM CLI does not run that factory: `migration:run` on a database without the `workout` schema fails with `schema "workout" does not exist`; after one app boot (or e2e run) it reports "No migrations are pending" (verified).
+- T4: `GET /health` (unversioned, `@SkipThrottle()`) with terminus `pingCheck('database')`. `AllExceptionsFilter` passes `ServiceUnavailableException` through as `503` with terminus's body, unlogged by the filter. Manual: up → 200 `{status:'ok',…}`; DB stopped → 503 `{status:'error', error:{database:{status:'down'}}}`, no host/driver details, `x-request-id` still set.
+- T5: Jest `globalSetup`/`globalTeardown` start/stop `postgres:18-alpine` via Testcontainers (works with local Docker 20.10.17) and export `DB_*`. `e2e-env.setup.ts` sets only `WORKOUT_DB_SCHEMA`. `DatabaseTestHelper.truncateAll()` truncates tables from entity metadata (no-op today, no entities).
+- T6: `health.e2e-spec.ts` has the three specified cases (up, schema + migrations table, down).
+- T7: `format`, `build`, `lint`, `typecheck` clean; `npm test` → 6 unit + 3 e2e passing. Terminus logs `Health Check has failed!` during the down case; that's expected output, not a failure.
 
 ### File List
+
+- `package.json` (modified)
+- `package-lock.json` (modified)
+- `jest-e2e.json` (modified)
+- `.env.example` (modified)
+- `src/app.module.ts` (modified)
+- `src/shared/validations/environment-variables.validation.ts` (modified)
+- `src/shared/filters/all-exceptions.filter.ts` (modified)
+- `src/shared/tests/e2e-env.setup.ts` (modified)
+- `src/shared/database/data-source-options.ts` (new)
+- `src/shared/database/data-source.ts` (new)
+- `src/shared/config/typeorm.config.ts` (new)
+- `src/health/health.module.ts` (new)
+- `src/health/http/controllers/health.controller.ts` (new)
+- `src/health/tests/health.e2e-spec.ts` (new)
+- `src/shared/tests/global-setup.ts` (new)
+- `src/shared/tests/global-teardown.ts` (new)
+- `src/shared/tests/database-test.helper.ts` (new)
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified)
+
+## Change Log
+
+- 2026-12-01: Implemented Story 1.2: PostgreSQL connection with schema bootstrap and migrations on boot, `/health` endpoint with 503 pass-through, TypeORM CLI scripts, Testcontainers e2e harness. Status → review.

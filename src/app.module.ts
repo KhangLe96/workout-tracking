@@ -4,10 +4,12 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { validate } from '~shared/validations/environment-variables.validation';
 import { throttlerConfig } from '~shared/config/throttler.config';
+import { typeOrmConfig } from '~shared/config/typeorm.config';
 import { AllExceptionsFilter } from '~shared/filters/all-exceptions.filter';
+import { HealthModule } from '~health/health.module';
 
 @Module({
-    imports: [ConfigModule.forRoot({ isGlobal: true, validate }), throttlerConfig],
+    imports: [ConfigModule.forRoot({ isGlobal: true, validate }), throttlerConfig, typeOrmConfig, HealthModule],
     providers: [
         {
             provide: APP_GUARD,

@@ -1,4 +1,12 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import {
+    ArgumentsHost,
+    Catch,
+    ExceptionFilter,
+    HttpException,
+    HttpStatus,
+    Logger,
+    ServiceUnavailableException
+} from '@nestjs/common';
 import { Response } from 'express';
 import { isObject } from 'lodash';
 import { ErrorCodeEnum } from '~shared/enums/error-code.enum';
@@ -14,6 +22,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     catch(exception: unknown, host: ArgumentsHost): void {
         const response = host.switchToHttp().getResponse<Response>();
+        // Only the health check throws 503; pass its terminus body through unchanged (it logs the failure itself).
+        if (exception instanceof ServiceUnavailableException) {
+            response.status(HttpStatus.SERVICE_UNAVAILABLE).json(exception.getResponse());
+            return;
+        }
+
         const requestId: string = response.locals.requestId;
         const domainException = this.toDomainException(exception);
 

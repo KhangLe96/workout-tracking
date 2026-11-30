@@ -15,6 +15,8 @@
         "^.+\\.(t|j)s$": "ts-jest"
     },
     "forceExit": true,
+    "globalSetup": "<rootDir>/src/shared/tests/global-setup.ts",
+    "globalTeardown": "<rootDir>/src/shared/tests/global-teardown.ts",
     "setupFiles": [
         "<rootDir>/src/shared/tests/e2e-env.setup.ts"
     ]

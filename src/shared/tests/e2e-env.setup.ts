@@ -5,3 +5,4 @@ process.env.THROTTLE_TTL = '60000';
 process.env.THROTTLE_LIMIT = '10000';
 process.env.BODY_LIMIT = '1kb';
 process.env.WHITELIST_DOMAINS = 'localhost:*,*.allowed.test';
+process.env.WORKOUT_DB_SCHEMA = 'workout';
