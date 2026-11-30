@@ -1,0 +1,21 @@
+{
+    "moduleFileExtensions": [
+        "js",
+        "json",
+        "ts"
+    ],
+    "rootDir": ".",
+    "testEnvironment": "node",
+    "testRegex": "\\.e2e-spec.ts$",
+    "testTimeout": 100000,
+    "moduleNameMapper": {
+        "^~(.*)$": "<rootDir>/src/$1"
+    },
+    "transform": {
+        "^.+\\.(t|j)s$": "ts-jest"
+    },
+    "forceExit": true,
+    "setupFiles": [
+        "<rootDir>/src/shared/tests/e2e-env.setup.ts"
+    ]
+}

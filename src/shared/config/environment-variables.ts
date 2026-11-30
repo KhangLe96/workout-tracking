@@ -1,0 +1,49 @@
+import { plainToInstance } from 'class-transformer';
+import { IsEnum, IsInt, IsNotEmpty, IsString, Matches, Max, Min, validateSync } from 'class-validator';
+import { LogLevelEnum } from '~shared/enums/log-level.enum';
+import { NodeEnvironmentEnum } from '~shared/enums/node-environment.enum';
+
+export class EnvironmentVariables {
+    @IsEnum(NodeEnvironmentEnum)
+    NODE_ENV: NodeEnvironmentEnum = NodeEnvironmentEnum.PRODUCTION;
+
+    @IsInt()
+    @Min(1)
+    @Max(65535)
+    PORT: number = 3000;
+
+    @IsEnum(LogLevelEnum)
+    LOG_LEVEL: LogLevelEnum = LogLevelEnum.INFO;
+
+    @Matches(/^\d+(b|kb|mb)$/i)
+    BODY_LIMIT: string = '1mb';
+
+    // milliseconds (throttler v5)
+    @IsInt()
+    @Min(1)
+    THROTTLE_TTL: number = 60000;
+
+    @IsInt()
+    @Min(1)
+    THROTTLE_LIMIT: number = 100;
+
+    // comma-separated; split in cors.config
+    @IsString()
+    @IsNotEmpty()
+    WHITELIST_DOMAINS: string = 'localhost:*';
+}
+
+export function validate(config: Record<string, unknown>): EnvironmentVariables {
+    const validatedConfig = plainToInstance(EnvironmentVariables, config, { enableImplicitConversion: true });
+    const errors = validateSync(validatedConfig, { skipMissingProperties: false });
+
+    if (errors.length > 0) {
+        const messages = errors.map(
+            (error) =>
+                `Invalid environment variable ${error.property}: ${Object.values(error.constraints ?? {}).join('; ')}`
+        );
+        throw new Error(messages.join('\n'));
+    }
+
+    return validatedConfig;
+}
