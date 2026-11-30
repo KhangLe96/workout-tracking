@@ -22,7 +22,7 @@ _This document builds collaboratively through step-by-step discovery. Sections a
 
 ### Requirements Overview
 
-**Functional Requirements (53 FRs, 8 groups):**
+**Functional Requirements (52 FRs, 8 groups):**
 
 | Group | FRs | Architectural implication |
 |---|---|---|
@@ -33,7 +33,7 @@ _This document builds collaboratively through step-by-step discovery. Sections a
 | Validation & Error Handling | FR34–FR40 | DTO validation at the boundary with field paths (`entries[1].sets[0].unit`); domain error codes; one global exception filter → single error envelope with `requestId`; no internal details leaked. |
 | Time & Dates | FR41–FR43 | Accept `YYYY-MM-DD` (+ optional IANA tz) or ISO timestamp with offset; persist the user's local calendar date (`date` column) as the filter/PR key and a UTC timestamp. |
 | Operations & DX | FR44–FR49 | `docker compose up` starts API + Postgres with migrations applied; validated env config; `/health` with a DB check; structured request logging; OpenAPI at `/api/docs`; seed scripts (metadata + 50k-entry dataset). |
-| Submission Deliverables | FR50–FR53 | README (diagram, schema, timezone strategy, trade-offs), AI_WORKFLOW.md, single-command tests, time estimate. Not runtime architecture, but the structure must make these easy to show. |
+| Submission Deliverables | FR50–FR52 | README (diagram, schema, timezone strategy, trade-offs), AI_WORKFLOW.md, single-command tests. Not runtime architecture, but the structure must make these easy to show. |
 
 **Non-Functional Requirements that drive the architecture:**
 
@@ -465,7 +465,7 @@ async create(@Param() { userId }: UserParamDto, @Body() dto: CreateWorkoutDto) {
 
 ```
 workout-logging/
-├── README.md                          # architecture (Mermaid diagram), setup, API, schema, timezone strategy, trade-offs, benchmark table, estimate vs actual
+├── README.md                          # architecture (Mermaid diagram), setup, API, schema, timezone strategy, trade-offs, benchmark table
 ├── AI_WORKFLOW.md                     # tools, corrections, rejections, prompting strategy
 ├── CLAUDE.md
 ├── package.json                       # scripts: build, start, start:dev, start:prod, lint, typecheck, test, test:unit, test:e2e,
@@ -693,7 +693,7 @@ shared/ — imported by everyone; imports no feature module (entities and migrat
 | Validation & Error Handling (FR34–FR40) | `shared/validation`, `shared/filters`, `shared/exceptions`, `shared/enums`, `unit/validators`; tests: `shared/tests/error-envelope.e2e-spec.ts` + per-endpoint e2e |
 | Time & Dates (FR41–FR43) | `create-workout.dto.ts` (`@IsTimeZone()`, date/timestamp format), private date rule in `workout.service.ts`, `workoutDate`/`performedAt` columns |
 | Operations & DX (FR44–FR49) | `Dockerfile`, `docker-compose.yml`, `shared/config/**`, `shared/database/**`, `<feature>/migrations/**`, `health/**`, `scripts/seed-*.ts` |
-| Submission Deliverables (FR50–FR53) | `README.md`, `AI_WORKFLOW.md`, `package.json#test`, `.github/workflows/ci.yml`, `scripts/benchmark.ts` |
+| Submission Deliverables (FR50–FR52) | `README.md`, `AI_WORKFLOW.md`, `package.json#test`, `.github/workflows/ci.yml`, `scripts/benchmark.ts` |
 
 **Cross-Cutting Concerns:**
 
@@ -752,7 +752,7 @@ shared/ — imported by everyone; imports no feature module (entities and migrat
 
 **Epic/Feature Coverage:** No epics yet; coverage validated against FR groups (see Requirements to Structure Mapping).
 
-**Functional Requirements Coverage:** FR1–FR53 all mapped. Notable: FR9 by insert-only design + concurrency e2e; FR16/FR38 by HMAC keyset cursor; FR25 by `ORDER BY metric DESC, workoutDate ASC, id ASC`; FR31/FR32 by registry + `exercises.json`; FR41–FR43 by `workoutDate`/`performedAt` + private date rule; FR44 by compose + `migrationsRun`; FR52 by `npm test` (Testcontainers).
+**Functional Requirements Coverage:** FR1–FR52 all mapped. Notable: FR9 by insert-only design + concurrency e2e; FR16/FR38 by HMAC keyset cursor; FR25 by `ORDER BY metric DESC, workoutDate ASC, id ASC`; FR31/FR32 by registry + `exercises.json`; FR41–FR43 by `workoutDate`/`performedAt` + private date rule; FR44 by compose + `migrationsRun`; FR52 by `npm test` (Testcontainers).
 
 **Non-Functional Requirements Coverage:** NFR1–NFR6 by indexes, keyset pagination, DB-side PR aggregation, seed + benchmark; NFR7–NFR8 by stateless design (throttler caveat below); NFR9–NFR14 by transactions, `numeric` storage, exact factor, migrations on boot, shutdown hooks; NFR15–NFR18 by bound params + LIKE escaping, body limit, error filter, env secrets; NFR19–NFR22 by registry, data-driven mapping, layering, strict TS; NFR23–NFR25 by nest-winston JSON console + request-ID middleware; NFR26–NFR28 by unit + Testcontainers e2e and deterministic harness; NFR29 by the global `ThrottlerGuard` + CORS whitelist with envelope mapping and e2e tests.
 

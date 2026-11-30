@@ -95,7 +95,6 @@ FR49: Operator can seed the database with exercise metadata and with a large syn
 FR50: Reviewer can read a README covering architecture overview (with diagram), setup, API documentation, database schema and design decisions, timezone strategy, and trade-offs at scale.
 FR51: Reviewer can read an AI_WORKFLOW.md documenting AI tools used and their purposes, at least two corrected AI outputs, at least one rejected AI suggestion with rationale, and the prompting strategy.
 FR52: Reviewer can run unit tests for conversion and personal-record calculations and integration tests for every endpoint with a single command.
-FR53: Reviewer can see the time estimate recorded before implementation and the actual time spent.
 
 ### NonFunctional Requirements
 
@@ -200,7 +199,7 @@ NFR28: The full test suite runs with a single command and is deterministic (no r
 **Scripts & deliverables**
 
 - `seed:perf` (≥ 50k entries for one user + background users) and `benchmark` (dependency-free, `fetch`, p50/p95 via `performance.now()`, prints a Markdown table) in `src/scripts/`.
-- README: Mermaid architecture diagram, setup, API docs + error table, schema & indexing rationale, timezone strategy, trade-offs at scale (auth, Redis throttler, `pg_trgm`, PR caching, idempotency, migration job, filter-bound cursors), benchmark table, estimate vs actual, new-unit demonstration.
+- README: Mermaid architecture diagram, setup, API docs + error table, schema & indexing rationale, timezone strategy, trade-offs at scale (auth, Redis throttler, `pg_trgm`, PR caching, idempotency, migration job, filter-bound cursors), benchmark table, new-unit demonstration.
 - AI_WORKFLOW.md per the brief; iterative, meaningful commits.
 
 ### UX Design Requirements
@@ -261,13 +260,12 @@ FR49: Epic 2 (exercise metadata seed) + Epic 5 (50k+ performance dataset)
 FR50: Epic 5 - README
 FR51: Epic 5 - AI_WORKFLOW.md
 FR52: Epic 1 - Single-command unit + integration test suite (extended by each epic)
-FR53: Epic 1 (estimate recorded before implementation) + Epic 5 (actual time reported)
 
 ## Epic List
 
 ### Epic 1: Runnable, Observable API Foundation
-An integrator or operator can start the API and database with one command and get a healthy, documented service with validated configuration, structured request-ID logging, a single consistent error envelope (including 404/413/429/403), rate limiting, a CORS whitelist, and a one-command test suite against real PostgreSQL. The time estimate is recorded before feature work begins.
-**FRs covered:** FR39, FR40, FR44, FR45, FR46, FR47, FR48, FR52, FR53 (estimate)
+An integrator or operator can start the API and database with one command and get a healthy, documented service with validated configuration, structured request-ID logging, a single consistent error envelope (including 404/413/429/403), rate limiting, a CORS whitelist, and a one-command test suite against real PostgreSQL.
+**FRs covered:** FR39, FR40, FR44, FR45, FR46, FR47, FR48, FR52
 
 ### Epic 2: Log Workouts in Any Supported Unit
 A client app can log a full session — several exercises, sets in kg or lb — in one atomic request; every set is stored with its original value and normalized kg on the user's local calendar day, exercises are linked to configurable muscle-group metadata, and invalid input is rejected with field-level errors.
@@ -282,12 +280,12 @@ A coach can get max weight, max-volume set and best Epley e1RM for an exercise �
 **FRs covered:** FR19, FR20, FR21, FR22, FR23, FR24, FR25, FR26, FR27, FR28, FR29
 
 ### Epic 5: Proven Performance and Submission Package
-A reviewer can seed 50k+ entries for one user, run the benchmark and see p95 results in the README, alongside the architecture diagram, schema and indexing rationale, timezone strategy, trade-offs at scale, actual-vs-estimate time, and AI_WORKFLOW.md.
-**FRs covered:** FR49 (performance dataset), FR50, FR51, FR53 (actual time)
+A reviewer can seed 50k+ entries for one user, run the benchmark and see p95 results in the README, alongside the architecture diagram, schema and indexing rationale, timezone strategy, trade-offs at scale, and AI_WORKFLOW.md.
+**FRs covered:** FR49 (performance dataset), FR50, FR51
 
 ## Epic 1: Runnable, Observable API Foundation
 
-An integrator or operator can start the API and database with one command and get a healthy, documented service with validated configuration, structured request-ID logging, a single consistent error envelope (including 404/413/429/403), rate limiting, a CORS whitelist, and a one-command test suite against real PostgreSQL. The time estimate is recorded before feature work begins.
+An integrator or operator can start the API and database with one command and get a healthy, documented service with validated configuration, structured request-ID logging, a single consistent error envelope (including 404/413/429/403), rate limiting, a CORS whitelist, and a one-command test suite against real PostgreSQL.
 
 ### Story 1.1: Scaffold the service with config, logging, error envelope and edge protection
 
@@ -308,10 +306,6 @@ So that every later story builds on one consistent, observable, protected founda
 **Given** the app starts
 **When** `main.ts` bootstraps
 **Then** helmet and compression are applied, a global `ValidationPipe({ whitelist, forbidNonWhitelisted, transform })` is registered, routes are prefixed `api/v1` (with `health` excluded), shutdown hooks are enabled (NFR14), and Swagger UI is served at `/api/docs` (FR48)
-
-**Given** the estimate deliverable (FR53)
-**When** this story is committed
-**Then** `README.md` contains an "Estimate" section with the author's time estimate, committed before any feature code
 
 *Configuration*
 
@@ -668,7 +662,7 @@ So that I have objective evidence of whether the program is working.
 
 ## Epic 5: Proven Performance and Submission Package
 
-A reviewer can seed 50k+ entries for one user, run the benchmark and see p95 results in the README, alongside the architecture diagram, schema and indexing rationale, timezone strategy, trade-offs at scale, actual-vs-estimate time, and AI_WORKFLOW.md.
+A reviewer can seed 50k+ entries for one user, run the benchmark and see p95 results in the README, alongside the architecture diagram, schema and indexing rationale, timezone strategy, trade-offs at scale, and AI_WORKFLOW.md.
 
 ### Story 5.1: Performance dataset and reproducible benchmark
 
@@ -733,7 +727,6 @@ So that I can map every evaluation criterion to concrete evidence in the reposit
   - **Extensibility:** the diff for adding `stone` (registry entry plus tests) and how to change a muscle-group mapping
   - **Testing:** the test commands and what each suite covers
   - **Trade-offs and what changes at scale:** auth, Redis-backed throttling, `pg_trgm`, precomputed PRs or caching, idempotency keys, a separate migration job, filter-bound cursors, per-instance rate limits
-  - **Time:** the original estimate next to the actual time spent (FR53)
 **And** every command in the README works on a fresh clone
 
 *AI_WORKFLOW.md (FR51)*

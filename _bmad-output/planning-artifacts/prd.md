@@ -69,7 +69,7 @@ The Workout Logging API is a headless REST service for the Everfit coaching plat
 | Complexity | Low domain complexity / medium technical complexity (aggregation, unit normalization, timezone, concurrency, 50k+ rows per user) |
 | Project context | Greenfield |
 | Technical constraints | NestJS (Node.js), PostgreSQL, Docker Compose; no authentication |
-| Delivery context | Take-home assignment: GitHub repo with iterative commits, README, AI_WORKFLOW.md, upfront time estimate |
+| Delivery context | Take-home assignment: GitHub repo with iterative commits, README, AI_WORKFLOW.md |
 
 ## Success Criteria
 
@@ -86,7 +86,6 @@ Primary business context is the take-home evaluation; product framing is seconda
 
 - **Evaluation:** submission demonstrates strength on every criterion in the brief's "What We Evaluate" table — system design, API design, code architecture, problem-solving, error handling, testing, production readiness, AI adoption.
 - **AI-first evidence:** AI_WORKFLOW.md contains ≥2 documented cases of wrong/suboptimal AI output with corrections, ≥1 rejected AI suggestion with rationale, and an explicit prompting strategy; git log shows iterative, meaningful commits with visible review/refinement of AI output.
-- **Estimation discipline:** a time estimate is recorded before implementation starts; actual vs estimate is reported in the README.
 - **Product (Everfit framing):** the API is credible as a drop-in workout tracking backend — extensible (new unit or muscle-group mapping without business-logic changes) and operable (Docker, config, structured logs).
 
 ### Technical Success
@@ -123,7 +122,7 @@ Single release (`releaseMode: single-release`): everything in the assignment bri
 3. **Personal records** — per user + exercise: max weight, max-volume set, best Epley e1RM, date achieved for each; time-range comparison (e.g., this month vs last month).
 4. **Edge cases** — unit validation, malformed input, empty ranges, timezone strategy, concurrent writes, 50k+ entries/user performance.
 5. **Extensibility** — pluggable unit conversion; configurable muscle-group mapping.
-6. **Deliverables** — GitHub repo with iterative commits, README (architecture + diagram, setup, API docs, schema & design decisions, trade-offs at scale), AI_WORKFLOW.md, upfront time estimate.
+6. **Deliverables** — GitHub repo with iterative commits, README (architecture + diagram, setup, API docs, schema & design decisions, trade-offs at scale), AI_WORKFLOW.md.
 
 ### Out of Scope (Documented as Scale-Up Path)
 
@@ -216,7 +215,7 @@ Not built in this release; documented in README "what I would change at scale":
 - **Climax:** Finds documented, concrete examples of AI output being corrected or rejected, and commits that show review and refinement.
 - **Resolution:** Can map every "What We Evaluate" criterion to specific evidence in the repo.
 
-**Reveals:** README sections (architecture diagram, setup, API docs, schema, trade-offs), AI_WORKFLOW.md, reproducible test + seed + benchmark scripts, upfront estimate.
+**Reveals:** README sections (architecture diagram, setup, API docs, schema, trade-offs), AI_WORKFLOW.md, reproducible test + seed + benchmark scripts.
 
 ### Journey Requirements Summary
 
@@ -234,7 +233,7 @@ Not built in this release; documented in README "what I would change at scale":
 | Configurable exercise → muscle-group mapping | 3, 5 |
 | Structured logging, correlation IDs, env configuration | 5 |
 | One-command Docker setup, API docs, seed/benchmark scripts | 4, 6 |
-| Submission artifacts: README, AI_WORKFLOW.md, estimate, iterative commits | 6 |
+| Submission artifacts: README, AI_WORKFLOW.md, iterative commits | 6 |
 
 ## API Backend Specific Requirements
 
@@ -351,7 +350,7 @@ URI versioning (`/api/v1`). Additive changes stay in v1; breaking changes requir
 
 **Approach:** Single release, problem-solving scope — deliver every requirement in the assignment brief, built to production standards, with nothing beyond it. Depth over breadth: a small surface area executed with correct calculations, deterministic edge-case handling, measured performance, and clear documentation. Items listed under Out of Scope / Long-Term Vision in Product Scope are excluded from this release and are documented only as "what I would change at scale".
 
-**Resource Requirements:** One backend engineer working AI-first (Claude Code with BMad workflow: PRD → architecture → epics/stories → implementation → review). Skills: NestJS/TypeScript, PostgreSQL query design and indexing, Jest/Supertest testing, Docker Compose. A time estimate is recorded before implementation begins.
+**Resource Requirements:** One backend engineer working AI-first (Claude Code with BMad workflow: PRD → architecture → epics/stories → implementation → review). Skills: NestJS/TypeScript, PostgreSQL query design and indexing, Jest/Supertest testing, Docker Compose.
 
 ### Complete Feature Set
 
@@ -366,7 +365,7 @@ URI versioning (`/api/v1`). Additive changes stay in v1; breaking changes requir
 5. Extensibility: unit conversion registry; configurable exercise → muscle-group mapping.
 6. Production readiness: Docker Compose setup, structured logging, env-based configuration, consistent error envelope, OpenAPI docs.
 7. Testing: unit tests for conversion and PR calculations; integration tests for all endpoints; edge-case coverage.
-8. Deliverables: GitHub repo with iterative commits, README (architecture diagram, setup, API docs, schema & decisions, trade-offs at scale), AI_WORKFLOW.md, upfront time estimate.
+8. Deliverables: GitHub repo with iterative commits, README (architecture diagram, setup, API docs, schema & decisions, trade-offs at scale), AI_WORKFLOW.md.
 
 **Nice-to-Have Capabilities:** None. The benchmark script with recorded p95 latencies (NFR6) and the README architecture diagram (FR50) are requirements. Endpoints not named in the brief (e.g., listing exercises or units) are explicitly excluded; supported units and the exercise → muscle-group mapping are documented in the README and OpenAPI spec instead.
 
@@ -383,7 +382,7 @@ URI versioning (`/api/v1`). Additive changes stay in v1; breaking changes requir
 - *Over-engineering perceived as poor judgment* → scope held to the brief; extensibility shown through clean abstractions, not extra features.
 
 **Resource Risks:**
-- *Time overrun* → build in the order: logging → history → PRs → edge cases/perf → docs. No brief requirement is cut. Record actual vs estimate (FR53).
+- *Time overrun* → build in the order: logging → history → PRs → edge cases/perf → docs. No brief requirement is cut.
 
 ## Functional Requirements
 
@@ -464,7 +463,6 @@ URI versioning (`/api/v1`). Additive changes stay in v1; breaking changes requir
 - FR50: Reviewer can read a README covering architecture overview (with diagram), setup, API documentation, database schema and design decisions, timezone strategy, and trade-offs at scale.
 - FR51: Reviewer can read an AI_WORKFLOW.md documenting AI tools used and their purposes, at least two corrected AI outputs, at least one rejected AI suggestion with rationale, and the prompting strategy.
 - FR52: Reviewer can run unit tests for conversion and personal-record calculations and integration tests for every endpoint with a single command.
-- FR53: Reviewer can see the time estimate recorded before implementation and the actual time spent.
 
 ## Non-Functional Requirements
 
