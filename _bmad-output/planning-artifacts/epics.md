@@ -172,28 +172,28 @@ NFR28: The full test suite runs with a single command and is deterministic (no r
 
 **Infrastructure & tooling**
 
-- Multi-stage `Dockerfile` (`node:26-alpine`, production deps only, non-root user); `docker-compose.yml` with `db` (`postgres:18-alpine`, `pg_isready` healthcheck, named volume) and `api` (`depends_on: service_healthy`, command `node dist/scripts/seed-exercises.js && node dist/main.js`).
+- Multi-stage `Dockerfile` (`node:26-alpine`, production deps only, non-root user); `docker-compose.yml` with `db` (`postgres:18-alpine`, `pg_isready` healthcheck, named volume) and `api` (`depends_on: service_healthy`, command `sh -c 'node dist/scripts/seed-exercises.js && exec node dist/main.js'`).
 - TypeORM shared DataSource options: dedicated schema `WORKOUT_DB_SCHEMA` (default `workout`), entities by glob `**/*.entity.{ts,js}`, migrations by glob `**/migrations/*.{ts,js}`, `migrationsRun: true`; separate CLI `data-source.ts`.
-- Migrations generated (never hand-written) into the owning module's `migrations/` folder, one module per migration, with CLAUDE.md post-generation edits (remove `name`, schema constant, formatted SQL).
-- Testcontainers e2e harness: Jest global setup starts `postgres:18-alpine`; app init applies migrations (asserted); exercises seeded; tables truncated between suites; fallback to explicit entity list if glob loading fails under ts-jest.
+- Migrations generated (never hand-written) into the owning module's `migrations/` folder, one module per migration, with CLAUDE.md post-generation edits (remove `name`, schema constant, formatted SQL); kebab-case file names (`<ts>-create-exercise-and-muscle-group-tables.ts`).
+- Testcontainers e2e harness: Jest global setup starts `postgres:18-alpine`; app init applies migrations (asserted); tables truncated between suites (suites that need exercise metadata insert their own fixture rows); fallback to explicit entity list if glob loading fails under ts-jest.
 - `npm test` runs unit + e2e; GitHub Actions CI on push/PR: `npm ci` → lint → typecheck → unit → e2e.
 - `.env.example` with placeholders; no committed secrets.
 
 **Data model & domain rules**
 
-- Tables (singular snake_case, quoted camelCase columns, explicit constraint/index names): `workout_entry` 1—N `workout_set`; `exercise` 1—N `exercise_muscle_group (exerciseId, muscleGroup varchar)`.
+- Tables (singular snake_case, quoted camelCase columns, explicit constraint/index names): `workout_entry` 1—N `workout_set`; `exercise` N—M `muscle_group (id, code UQ)` via `exercise_muscle_group (exerciseId, muscleGroupId)`.
 - UUID v7 PKs via PG 18 `uuidv7()`; `userId` is a `uuid` column validated with `IsUUID()`.
 - Weight: `weight numeric(10,3)` + `unit varchar` as submitted, `weightKg numeric(12,6)`; `unit` is varchar, not a PG enum. Shared `NumericColumnTransformer` for all numeric columns.
 - Dates: `workoutDate date` (user's local day, kept as `YYYY-MM-DD` string, never `new Date()`); `performedAt timestamptz` when a timestamp is supplied; `timezone varchar` nullable; `createdAt timestamptz`. Date rule: `YYYY-MM-DD` stored as-is; timestamp+offset → local date in `timezone` if given, else in the supplied offset; native `Intl` for IANA validation/conversion, no date library.
 - Exercise identity: `exerciseName` verbatim + `exerciseKey` (lowercase, trim, collapse whitespace) via the single `normalizeExerciseName()` helper, shared by logging, PR lookup, history filter and seed. Metadata joined on `exerciseKey = exercise.normalizedName`, no FK (mapping changes apply retroactively; unknown exercises still logged).
-- Indexes: `workout_entry (userId, workoutDate DESC, id DESC)`; `workout_entry (userId, exerciseKey, workoutDate)`; `workout_set (entryId)`; unique `exercise (normalizedName)`.
+- Indexes: `workout_entry (userId, workoutDate DESC, id DESC)`; `workout_entry (userId, exerciseKey, workoutDate)`; `workout_set (entryId)`; unique `exercise (normalizedName)`; unique `muscle_group (code)`.
 - Concurrency: insert-only writes, one transaction per bulk request (service-owned via `dataSource.transaction` + `manager.withRepository`), no locks; verified by a ≥ 10-parallel-request e2e test.
 - Unit registry: `UNIT_REGISTRY { kg: 1, lb: 0.45359237 }` is the sole definition; `UnitConversionService` (toKg, fromKg, isSupported, supportedCodes) and `@IsSupportedUnit()` drive validation, conversion, Swagger enums and error messages. No `'kg' | 'lb'` literals elsewhere.
-- Exercise metadata seeded from `src/exercise/data/exercises.json` by an idempotent `seed:exercises` (copied to `dist/` via the `nest-cli.json` `**/*.json` asset rule).
+- Exercise catalog owned by the database: `seed:exercises` (`src/scripts/seed-exercises.ts`) inserts it from `src/scripts/data/muscle-groups.json` and `src/scripts/data/exercises.json` only into an empty catalog (otherwise it logs `seed skipped`), so a future admin API/UI can manage it. All seeding code and data live in `src/scripts/`; the JSON is imported directly.
 - History: filters `exercise` (normalized then LIKE-escaped, `ILIKE '%…%'`), `from`/`to` inclusive, `muscleGroup` (lowercased/trimmed; unknown → empty result + message), `unit`, `limit` (default 20, max 100), `cursor`. Keyset pagination on `(workoutDate DESC, id DESC)`, fetch `limit + 1` for `hasMore`; cursor = base64url JSON `{ d, id }` + HMAC-SHA256 with `CURSOR_SECRET`; tamper/malformed → `INVALID_CURSOR`; cursor encodes position only (not bound to filters, documented).
 - PRs: one SQL query per range in `WorkoutSetRepository.findPersonalRecordRows`, top row per metric ordered by metric DESC, `workoutDate` ASC, `id` ASC; Epley = `weightKg * (1 + reps / 30.0)`. Comparison shape `{ range: { from, to }, records, delta }`; `delta[metric] = { absolute, percentage }` in response unit, 2 dp; `percentage` null when compare value is null or 0; `absolute` null when either side null; `comparison` absent without compare params; `compareFrom`/`compareTo` must come together (`VALIDATION_ERROR`); `from > to` → `INVALID_DATE_RANGE` via class-level validators.
 - Response shapes: `POST` → `201 { data: Entry[] }`; history → `{ data, pagination: { nextCursor, limit, hasMore }, meta: { unit, message? } }`; PRs → `{ data: { current, comparison? }, meta: { unit, message? } }`. Nullable fields always present as `null`; dates `YYYY-MM-DD`; instants ISO-8601 UTC; weights rounded to 2 dp only in response mappers.
-- Layering: controllers (routing, Swagger, DTO binding, mapper) → services (business rules, kg only, transactions; no SQL/QueryBuilder/`process.env`) → repositories (extend `Repository<Entity>`, own entity only, QueryBuilder only here, never inject other repositories). `WorkoutModule` exports only `WorkoutSetRepository`; module graph acyclic.
+- Layering: controllers (routing, Swagger, DTO binding, mapper) → services (business rules, kg only, transactions; no SQL/QueryBuilder/`process.env`) → repositories (extend `Repository<Entity>` with the native constructor, registered via `provideRepository(...)`, own entity only, QueryBuilder only here, never inject other repositories). `WorkoutModule` exports only `WorkoutSetRepository`; module graph acyclic.
 - Module build order: platform → Docker/DB/test harness/CI → units → exercise metadata → workout logging → history → personal records → perf seed + benchmark + concurrency test + README/AI_WORKFLOW.md.
 
 **Scripts & deliverables**
@@ -406,7 +406,7 @@ A client app can log a full session — several exercises, sets in kg or lb — 
 ### Story 2.1: Unit registry and configurable exercise metadata
 
 As an operator,
-I want supported weight units defined in one registry and the exercise → muscle-group mapping loaded from a data file,
+I want supported weight units defined in one registry and the exercise → muscle-group mapping stored as data in the database (seeded from data files on a fresh install),
 So that I can add a unit or change a mapping without touching business logic.
 
 **Acceptance Criteria:**
@@ -433,20 +433,21 @@ So that I can add a unit or change a mapping without touching business logic.
 **When** it normalizes `"  Bench   PRESS "`
 **Then** it returns `"bench press"` (lowercase, trimmed, internal whitespace collapsed) and is unit-tested (FR8)
 
-**Given** `ExerciseEntity` (`id`, `name`, `normalizedName` with `UQ_exercise_normalizedName`) and `ExerciseMuscleGroupEntity` (`exerciseId`, `muscleGroup varchar`)
-**When** the migration is generated into `src/exercise/migrations/`
+**Given** `ExerciseEntity` (`id`, `name`, `normalizedName` with `UQ_exercise_normalizedName`), `MuscleGroupEntity` (`id`, `code` with `UQ_muscle_group_code`) and `ExerciseMuscleGroupEntity` (`exerciseId`, `muscleGroupId`, FKs to both)
+**When** the migration is generated into `src/exercise/migrations/` with a kebab-case file name
 **Then** it has the CLAUDE.md post-generation edits (no `name` property, `schema` constant from `WORKOUT_DB_SCHEMA`, one clause per line) and explicit constraint names
 **And** the e2e harness asserts the migration was applied on boot
 
-**Given** `src/exercise/data/exercises.json`, where each exercise has a `name` and one or more lowercase snake_case `muscleGroups` (FR32, FR33)
-**When** `npm run seed:exercises` runs (`ExerciseService.seed` in one transaction, via `ExerciseRepository` upsert and `ExerciseMuscleGroupRepository.replaceForExercise`)
-**Then** every exercise and its muscle groups are stored, and running the seed again leaves the same data with no duplicates
-**And** editing a mapping in the JSON and re-seeding changes what `ExerciseService.resolveMetadata(keys)` returns without any code change (NFR20)
-**And** `exercises.json` is copied to `dist/` by the `nest-cli.json` asset rule
+**Given** `src/scripts/data/muscle-groups.json` (lowercase snake_case codes) and `src/scripts/data/exercises.json`, where each exercise has a `name` and one or more muscle-group codes (FR32, FR33)
+**When** `npm run seed:exercises` runs against an empty catalog (`seedExercises` in `src/scripts/seed-exercises.ts`, one transaction)
+**Then** every muscle group, exercise and mapping is stored
+**And** when the catalog already has rows, the seed changes nothing and logs that it was skipped, so the database stays the source of truth for a future admin API/UI
+**And** `ExerciseService.resolveMetadata(keys)` reads the mapping from the database, so changing mapping rows changes its result without any code change (NFR20)
+**And** all seeding code and data live in `src/scripts/` (removable without touching the exercise module), and the build emits the JSON to `dist/scripts/data/`
 
 **Given** `docker-compose.yml`
 **When** the `api` service starts
-**Then** its command runs `node dist/scripts/seed-exercises.js && node dist/main.js`, so metadata exists after `docker compose up` (FR49 – exercise seed)
+**Then** its command runs `sh -c 'node dist/scripts/seed-exercises.js && exec node dist/main.js'`, so metadata exists after `docker compose up` (FR49 – exercise seed) and `docker compose stop api` still exits with `143`
 
 ### Story 2.2: Log a workout session in one atomic request
 

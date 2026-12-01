@@ -198,7 +198,7 @@ Not built in this release; documented in README "what I would change at scale":
 **Persona:** Quân, a backend engineer on-call and responsible for product configuration.
 
 - **Opening (configuration):** Product asks to support "stone" and to map a new exercise, "landmine press", to `shoulders` and `chest`.
-- **Rising action:** Quân adds one entry to the unit registry (conversion factor to kg) and one entry to the exercise metadata configuration/seed data. He adds unit tests for the new conversion.
+- **Rising action:** Quân adds one entry to the unit registry (conversion factor to kg) and adds the exercise and its muscle groups to the exercise catalog data (rows in the running database's catalog, and an entry in the seed data for fresh installs). He adds unit tests for the new conversion.
 - **Climax:** No controller, service, or query code changes. Existing data is untouched; new requests accept `stone`.
 - **Opening (support):** A coach reports "PRs look wrong for one client".
 - **Rising action:** Quân searches structured JSON logs by request correlation ID and `userId`, sees the request payloads and response status, and confirms the client logged a set as `lb` that was actually kg.
@@ -246,7 +246,7 @@ Stateless JSON-over-HTTP REST API built with NestJS on PostgreSQL. No UI. Consum
 - **Layering:** controllers (HTTP + validation) → services (business rules: normalization, PR logic) → repositories (persistence). Business logic has no HTTP or SQL concerns.
 - **Normalize on write, aggregate in DB, convert on read:** every set persists original `weight` + `unit` and `weightKg`; history and PR queries operate on `weightKg`; output conversion happens at the response boundary.
 - **Unit conversion abstraction:** a registry of supported units (code → factor to kg), injected via DI. Validation, conversion, and API docs derive the allowed unit list from the registry.
-- **Exercise metadata:** exercise → muscle-group mapping stored as data (seeded table/config), not in code. Exercise names in log requests are free text; matching to metadata is case-insensitive on a normalized name.
+- **Exercise metadata:** exercise → muscle-group mapping stored as data in database tables, not in code. Seed data files fill an empty catalog on a fresh install; after that the database is the source of truth, so the catalog can later be managed through an admin API/UI. Exercise names in log requests are free text; matching to metadata is case-insensitive on a normalized name.
 - **Data storage decisions** (schema, indexes, concurrency mechanism, timezone storage) are deferred to the Architecture document; this PRD defines the required behavior.
 
 ### Endpoint Specifications

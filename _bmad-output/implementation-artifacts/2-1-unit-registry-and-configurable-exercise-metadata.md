@@ -7,7 +7,7 @@ Status: review
 ## Story
 
 As an operator,
-I want supported weight units defined in one registry and the exercise → muscle-group mapping loaded from a data file,
+I want supported weight units defined in one registry and the exercise → muscle-group mapping stored as data in the database (seeded from data files on a fresh install),
 so that I can add a unit or change a mapping without touching business logic.
 
 ## Acceptance Criteria
@@ -23,12 +23,12 @@ so that I can add a unit or change a mapping without touching business logic.
 *Exercise metadata*
 
 6. **Given** `normalizeExerciseName()` in `src/exercise/helpers/exercise-name.helper.ts`, **when** it normalizes `"  Bench   PRESS "`, **then** it returns `"bench press"` (lowercase, trimmed, internal whitespace collapsed). The helper is unit-tested (FR8).
-7. **Given** `ExerciseEntity` (`id`, `name`, `normalizedName` with `UQ_exercise_normalizedName`) and `ExerciseMuscleGroupEntity` (`exerciseId`, `muscleGroup varchar`), **when** the migration is generated into `src/exercise/migrations/`, **then** it has the CLAUDE.md post-generation edits (no `name` property, a `schema` constant from `WORKOUT_DB_SCHEMA`, one clause per line) and explicit constraint names.
+7. **Given** `ExerciseEntity` (`id`, `name`, `normalizedName` with `UQ_exercise_normalizedName`), `MuscleGroupEntity` (`id`, `code` with `UQ_muscle_group_code`) and `ExerciseMuscleGroupEntity` (`exerciseId`, `muscleGroupId`, with FKs to both tables), **when** the migration is generated into `src/exercise/migrations/` with a kebab-case file name (`<ts>-create-exercise-and-muscle-group-tables.ts`), **then** it has the CLAUDE.md post-generation edits (no `name` property, a `schema` constant from `WORKOUT_DB_SCHEMA`, one clause per line) and explicit constraint names.
 8. The e2e harness asserts that the migration ran on boot.
-9. **Given** `src/exercise/data/exercises.json`, where each exercise has a `name` and one or more lowercase snake_case `muscleGroups` (FR32, FR33), **when** `npm run seed:exercises` runs (`ExerciseService.seed` in one transaction, via `ExerciseRepository` upsert and `ExerciseMuscleGroupRepository.replaceForExercise`), **then** every exercise and its muscle groups are stored. Running the seed again leaves the same data with no duplicates.
-10. Editing a mapping in the JSON and re-seeding changes what `ExerciseService.resolveMetadata(keys)` returns, with no code change (NFR20).
-11. The `nest-cli.json` asset rule copies `exercises.json` to `dist/`.
-12. **Given** `docker-compose.yml`, **when** the `api` service starts, **then** its command runs the exercise seed (`node dist/scripts/seed-exercises.js`) and then the API (`node dist/main.js`), so metadata exists after `docker compose up` (FR49, exercise seed). Node stays PID 1's direct child, so `docker compose stop api` still exits with `143`.
+9. **Given** `src/scripts/data/muscle-groups.json` (lowercase snake_case codes) and `src/scripts/data/exercises.json`, where each exercise has a `name` and one or more muscle-group codes (FR32, FR33), **when** `npm run seed:exercises` runs against an empty catalog (`seedExercises` in `src/scripts/seed-exercises.ts`, one transaction), **then** every muscle group, exercise and mapping is stored. When `muscle_group` or `exercise` already has rows, the seed changes nothing and logs that it was skipped, so the database stays the source of truth for a future admin API or UI. All seeding code and data live in `src/scripts/`, so seeding can be removed without touching the exercise module.
+10. ~~Editing a mapping in the JSON and re-seeding changes what `ExerciseService.resolveMetadata(keys)` returns, with no code change (NFR20).~~ *(changed in review)* `ExerciseService.resolveMetadata(keys)` reads the mapping from the database on every call, so changing the mapping rows changes what it returns with no code change (NFR20). The JSON files only fill an empty catalog.
+11. The seed script imports both JSON files directly, and the build emits them to `dist/scripts/data/`.
+12. **Given** `docker-compose.yml`, **when** the `api` service starts, **then** its command (`sh -c 'node dist/scripts/seed-exercises.js && exec node dist/main.js'`) runs the exercise seed and then the API, so metadata exists after `docker compose up` (FR49, exercise seed). Node stays PID 1's direct child, so `docker compose stop api` still exits with `143`.
 13. `npm run build`, `npm run lint`, `npm run typecheck` and `npm test` pass (NFR22, FR52).
 
 ## Tasks / Subtasks
@@ -41,24 +41,24 @@ so that I can add a unit or change a mapping without touching business logic.
   - [x] Tests: `unit-conversion.service.spec.ts`, `is-supported-unit.validator.spec.ts`, `unit-registry-extension.spec.ts`.
 - [x] **T2. Exercise entities and helper** (AC: 6, 7)
   - [x] `src/exercise/helpers/exercise-name.helper.ts` + `exercise-name.helper.spec.ts`.
-  - [x] `src/exercise/entities/exercise.entity.ts`, `exercise-muscle-group.entity.ts`.
-- [x] **T3. Generate the migration** (AC: 7). See *Migration*. Generate it, don't hand-write it, then apply the CLAUDE.md edits.
+  - [x] `src/exercise/entities/exercise.entity.ts`, `muscle-group.entity.ts`, `exercise-muscle-group.entity.ts`.
+- [x] **T3. Generate the migration** (AC: 7). See *Migration*. Generate it as `create-exercise-and-muscle-group-tables`, don't hand-write it, then apply the CLAUDE.md edits.
 - [x] **T4. Repositories, service, module** (AC: 9, 10)
-  - [x] `ExerciseRepository`, `ExerciseMuscleGroupRepository`. Use the provider shape from *Repository provider shape*. This is required.
-  - [x] `ExerciseService` (`seed`, `resolveMetadata`), types `ExerciseDefinitionType`, `ExerciseMetadataType`.
+  - [x] `ExerciseRepository`, registered with `provideRepository(ExerciseRepository, ExerciseEntity)` (`src/shared/helpers/repository.helper.ts`). ~~`ExerciseMuscleGroupRepository`~~ *(removed in review)*
+  - [x] `ExerciseService` (`resolveMetadata`; ~~`seed`~~ *(moved to the seed script in review)*), type `ExerciseMetadataType`.
   - [x] `ExerciseModule` (exports `ExerciseService`), imported by `AppModule`.
-- [x] **T5. Data file and seed script** (AC: 9, 11)
-  - [x] `src/exercise/data/exercises.json`.
-  - [x] `src/scripts/seed-exercises.ts` + `seed:exercises` npm script.
+- [x] **T5. Data files and seed script** (AC: 9, 11)
+  - [x] `src/scripts/data/muscle-groups.json`, `src/scripts/data/exercises.json`.
+  - [x] `src/scripts/seed-exercises.ts` (`seedExercises`), `src/scripts/types/exercise-definition.type.ts` + `seed:exercises` npm script.
 - [x] **T6. Docker command** (AC: 12): `docker-compose.yml` `api.command`.
-- [x] **T7. e2e** (AC: 8, 9, 10): `src/exercise/tests/exercise.e2e-spec.ts`.
+- [x] **T7. e2e** (AC: 8, 10): `src/exercise/tests/exercise.e2e-spec.ts`. ~~`src/scripts/tests/seed-exercises.e2e-spec.ts`~~ *(removed in review; the seed is verified manually in T8)*
 - [x] **T8. Verify** (AC: 2, 11, 12, 13)
   - [x] `npm run build && npm run lint && npm run typecheck && npm test` green.
-  - [x] `ls dist/exercise/data/exercises.json dist/scripts/seed-exercises.js` both exist.
+  - [x] `ls dist/scripts/data/exercises.json dist/scripts/data/muscle-groups.json dist/scripts/seed-exercises.js` all exist.
   - [x] `grep -rnE "'(kg|lb)'" src --include=*.ts | grep -v /tests/` prints nothing. The registry keys are unquoted, so even `unit-registry.constant.ts` doesn't match.
-  - [x] `npm run migration:generate -- src/exercise/migrations/Check` against the migrated local DB reports **no changes**, which proves the entities and the migration agree. No file is created.
-  - [x] `npm run seed:exercises` twice against the local DB, then `SELECT count(*) FROM workout.exercise_muscle_group` gives the same count both times.
-  - [x] `docker compose down -v && docker compose up --build -d`. Logs show the seed line and then the API start. `docker compose exec db psql -U postgres -d workout_tracking -c 'SELECT count(*) FROM workout.exercise'` is greater than 0. `GET /health` returns 200. `docker compose stop api` and then `docker inspect -f '{{.State.ExitCode}}'` gives `143`.
+  - [x] `npm run migration:generate -- src/exercise/migrations/check` against the migrated local DB reports **no changes**, which proves the entities and the migration agree. No file is created.
+  - [x] `npm run seed:exercises` twice against the local DB: the first run seeds the catalog, the second logs `seed skipped`, and the row counts stay the same.
+  - [x] `docker compose up --build -d` (~~`docker compose down -v`~~ not run: wiping the local volume was blocked; the fresh-DB path was checked by seeding a temporary database). Logs show the seed line and then the API start. `docker compose exec db psql -U postgres -d workout_tracking -c 'SELECT count(*) FROM workout.exercise'` is greater than 0. `GET /health` returns 200. `docker compose stop api` and then `docker inspect -f '{{.State.ExitCode}}'` gives `143`.
 
 ## Dev Notes
 
@@ -84,23 +84,26 @@ so that I can add a unit or change a mapping without touching business logic.
 | `src/unit/tests/unit-registry-extension.spec.ts` | NEW |
 | `src/exercise/exercise.module.ts` | NEW |
 | `src/exercise/entities/exercise.entity.ts` | NEW |
+| `src/exercise/entities/muscle-group.entity.ts` | NEW |
 | `src/exercise/entities/exercise-muscle-group.entity.ts` | NEW |
-| `src/exercise/migrations/<ts>-CreateExerciseTables.ts` | NEW (generated) |
+| `src/exercise/migrations/<ts>-create-exercise-and-muscle-group-tables.ts` | NEW (generated) |
 | `src/exercise/repositories/exercise.repository.ts` | NEW |
-| `src/exercise/repositories/exercise-muscle-group.repository.ts` | NEW |
+| ~~`src/exercise/repositories/exercise-muscle-group.repository.ts`~~ | *(removed in review)* |
 | `src/exercise/services/exercise.service.ts` | NEW |
 | `src/exercise/helpers/exercise-name.helper.ts` | NEW |
-| `src/exercise/types/exercise-definition.type.ts` | NEW |
+| `src/scripts/types/exercise-definition.type.ts` | NEW (moved from `src/exercise/types/` in review) |
 | `src/exercise/types/exercise-metadata.type.ts` | NEW |
-| `src/exercise/data/exercises.json` | NEW |
+| `src/scripts/data/exercises.json` | NEW (moved from `src/exercise/data/` in review) |
+| `src/scripts/data/muscle-groups.json` | NEW |
 | `src/exercise/tests/exercise-name.helper.spec.ts` | NEW |
 | `src/exercise/tests/exercise.e2e-spec.ts` | NEW |
 | `src/scripts/seed-exercises.ts` | NEW |
+| `src/shared/helpers/repository.helper.ts` | NEW (`provideRepository`) |
 | `src/app.module.ts` | UPDATE: add `ExerciseModule` to `imports` |
 | `package.json` | UPDATE: add `seed:exercises` script |
 | `docker-compose.yml` | UPDATE: add `api.command` |
 
-`nest-cli.json` already has the `**/*.json` asset rule (`"include": "**/*.json"`), so leave it unchanged. Just verify that `dist/exercise/data/exercises.json` appears after `npm run build`.
+`nest-cli.json` already has the `**/*.json` asset rule (`"include": "**/*.json"`), so leave it unchanged. Just verify that ~~`dist/exercise/data/exercises.json`~~ `dist/scripts/data/exercises.json` appears after `npm run build`.
 
 ### Current state of files being updated
 
@@ -213,6 +216,8 @@ It lives in a helper file (not private) because it is reused across modules (wor
 
 ### Entities
 
+> **Changed in review:** a `muscle_group` table was added (`MuscleGroupEntity`: uuidv7 `id` PK + `code` with `UQ_muscle_group_code`). `ExerciseMuscleGroupEntity` uses `muscleGroupId` (uuid, FK `FK_exercise_muscle_group_muscleGroupId`, no cascade) instead of `muscleGroup varchar`, with PK `PK_exercise_muscle_group_exerciseId_muscleGroupId`. See `src/exercise/entities/`.
+
 ```typescript
 // src/exercise/entities/exercise.entity.ts
 @Entity('exercise')
@@ -258,6 +263,8 @@ export class ExerciseMuscleGroupEntity {
 
 ### Migration
 
+> **Changed in review:** the migration is `src/exercise/migrations/<ts>-create-exercise-and-muscle-group-tables.ts`, generated with a kebab-case name (`npm run migration:generate -- src/exercise/migrations/create-exercise-and-muscle-group-tables`). The class name stays PascalCase. TypeORM 0.3.20 ignores the `@Unique` name when it adds a single-column unique to an *existing* table (it emits `UQ_<hash>`), so `UQ_muscle_group_code` was added by regenerating the `CREATE TABLE` migration.
+
 1. Make sure a local DB is up with the `workout` schema: `docker compose up -d db` (use `DB_PORT` from `.env`, the author's may be `55432`), then boot once with `npm run start:dev` and stop it. Or reuse the volume from Story 1.3, where the schema already exists.
 2. `npm run migration:generate -- src/exercise/migrations/CreateExerciseTables` creates `src/exercise/migrations/<timestamp>-CreateExerciseTables.ts` with class `CreateExerciseTables<timestamp>`.
 3. Apply the CLAUDE.md post-generation edits:
@@ -292,6 +299,8 @@ export class CreateExerciseTables1764000000000 implements MigrationInterface {
 Migrations read `process.env` directly. The architecture allows exactly this case.
 
 ### Repository provider shape (deviation from the architecture, required)
+
+> **Changed in review:** the factory providers are written as one line each with the shared helper `provideRepository(RepositoryClass, EntityClass)` from `src/shared/helpers/repository.helper.ts`. ~~`ExerciseMuscleGroupRepository`~~ and ~~`ExerciseRepository.upsertByNormalizedName`~~ were *(removed in review)* because only the seed used them.
 
 The architecture's repository shape, `constructor(dataSource: DataSource) { super(Entity, dataSource.createEntityManager()); }`, **breaks inside transactions**. TypeORM 0.3.20 `EntityManager.withRepository()` (`node_modules/typeorm/entity-manager/EntityManager.js:783`) rebuilds the repository as `new repository.constructor(repository.target, manager)`. That passes the **entity class** where the overridden constructor expects a `DataSource`, so it crashes with `createEntityManager is not a function`. `ExerciseService.seed` is the first code to call `withRepository`, so this story hits the problem first.
 
@@ -350,6 +359,8 @@ The repositories have no `QueryBuilder`. The built-in methods cover everything h
 
 ### Service
 
+> **Changed in review:** ~~`ExerciseService.seed`~~ *(removed in review)*. Seeding lives only in `src/scripts/seed-exercises.ts` (`seedExercises(dataSource, muscleGroupCodes, exercises)`), which inserts into an empty catalog through the transaction's `EntityManager` and does nothing when the catalog has rows. `ExerciseService` has only `resolveMetadata`, which reads `exercise.muscleGroups.muscleGroup.code`.
+
 ```typescript
 // src/exercise/services/exercise.service.ts
 @Injectable()
@@ -401,6 +412,8 @@ This sketch shows behavior and layering. Format it with Prettier (120 cols) and 
 
 ### Types
 
+> **Changed in review:** `ExerciseDefinitionType` is only used by the seed, so it moved to `src/scripts/types/exercise-definition.type.ts`.
+
 ```typescript
 // src/exercise/types/exercise-definition.type.ts
 export type ExerciseDefinitionType = {
@@ -419,6 +432,8 @@ Both shapes are the same today, but each has a different role (seed input vs. re
 
 ### Data file
 
+> **Changed in review:** the data lives in `src/scripts/data/`: `muscle-groups.json` (array of codes) and `exercises.json` (same shape as below). The files only seed an empty catalog. After that the database is the source of truth.
+
 `src/exercise/data/exercises.json` is an array of `{ "name": "...", "muscleGroups": ["..."] }`. Write about 20–30 common lifts, and make sure it includes the PRD journey names: **Bench Press, Overhead Press, Dumbbell Shoulder Press, Push Press** (each mapped to `shoulders` among others, for the Story 3.1 `muscleGroup=shoulders` + `exercise=press` scenario). Also include Squat, Deadlift, Barbell Row, Pull Up and similar lifts. Don't include **Landmine Press**: the PRD's Journey 3 uses it as the operator's add-a-mapping example, which the README demonstrates later.
 
 - Use muscle-group vocabulary in lowercase snake_case: `chest`, `shoulders`, `triceps`, `biceps`, `forearms`, `upper_back`, `lats`, `traps`, `lower_back`, `core`, `quadriceps`, `hamstrings`, `glutes`, `calves`.
@@ -426,6 +441,8 @@ Both shapes are the same today, but each has a different role (seed input vs. re
 - Format: 4-space indent, matching `.prettierrc` (Prettier ignores JSON with the current `format` script, so format it by hand).
 
 ### Seed script
+
+> **Changed in review:** the JSON files are imported directly (`import exercises from './data/exercises.json'`, a relative path so the build output resolves) instead of read with `readFileSync`. The script exports `seedExercises` and runs `bootstrap()` only under `require.main === module`.
 
 ```typescript
 // src/scripts/seed-exercises.ts
@@ -451,6 +468,8 @@ bootstrap();
 - Logging: use structured fields (architecture *Logging Patterns*). Don't use `console.*`.
 
 ### Testing
+
+> **Changed in review:** `exercise.e2e-spec.ts` covers the migration on boot and `resolveMetadata` with directly inserted rows. The seed e2e (`src/scripts/tests/seed-exercises.e2e-spec.ts`) was *(removed in review)*, so the seed has no automated test.
 
 **Unit (`npm run test:unit`, no DB)**
 
@@ -498,6 +517,8 @@ Not tested: the seed script process itself (covered by the T8 manual checks and 
 - Prettier: 4 spaces, 120 cols, single quotes, no trailing commas. Run `npm run lint`.
 
 ### Forward notes for Story 2.2 (don't implement now)
+
+> **Changed in review:** workout repositories register with `provideRepository(...)`. Suites that need exercise metadata insert their own fixture rows (`muscle_group`, `exercise`, `exercise_muscle_group`) after truncating, because `ExerciseService.seed` no longer exists.
 
 - The architecture says the e2e harness has "exercises seeded", but `truncateAll()` wipes the exercise tables in every suite's `beforeAll`/`beforeEach`. Suites that need metadata (2.2 `create-workout.e2e-spec.ts`, 3.1) must seed their own fixture through `ExerciseService.seed` after truncating. Don't change `DatabaseTestHelper` in this story.
 - Workout repositories use the factory-provider shape above.
@@ -555,7 +576,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 ### Debug Log References
 
-- Migration first generated as `1796063873168-CreateExerciseTables.ts`. It was then reverted on the local DB (`typeorm migration:revert`), deleted, and regenerated as `1796142109999-CreateExerciseTables.ts` when the `muscle_group` table was added. At the author's request it was then renamed (file and class) to `src/exercise/migrations/1796142109999-create-exercise-and-muscle-group-tables.ts`. It was reverted under the old name on the local DB before the rename and re-run afterwards, and the AC 8 e2e regex was updated to `/^CreateExerciseAndMuscleGroupTables\d+$/`. The file was then renamed to kebab-case. When the author supplied a new `MuscleGroupEntity` (uuid `id` PK + `code`), it was reverted again and regenerated as `src/exercise/migrations/1796142979233-create-exercise-and-muscle-group-tables.ts`. Drift check: no changes. That migration had only reached the local dev DB, and one migration avoids a hand-written data backfill. All constraint names were explicit on generation. After `migration:run`, `migration:generate -- src/exercise/migrations/Check` reported "No changes in database schema were found", and no file was created.
+- Migration first generated as `1796063873168-CreateExerciseTables.ts`. It was then reverted on the local DB (`typeorm migration:revert`), deleted, and regenerated as `1796142109999-CreateExerciseTables.ts` when the `muscle_group` table was added. At the author's request it was then renamed (file and class) to `src/exercise/migrations/1796142109999-create-exercise-and-muscle-group-tables.ts`. It was reverted under the old name on the local DB before the rename and re-run afterwards, and the AC 8 e2e regex was updated to `/^CreateExerciseAndMuscleGroupTables\d+$/`. The file was then renamed to kebab-case. When the author supplied a new `MuscleGroupEntity` (uuid `id` PK + `code`), it was reverted again and regenerated as `1796142979233-create-exercise-and-muscle-group-tables.ts`. Finally, to add `UQ_muscle_group_code` (author request), it was reverted, deleted and regenerated as `src/exercise/migrations/1796144632375-create-exercise-and-muscle-group-tables.ts` (author decision). A separate add-unique migration was rejected because TypeORM 0.3.20's Postgres `changeColumn` path ignores the `@Unique` name for a single-column unique on an existing table and emits an auto-name (`UQ_e0bffaa…`). The `CREATE TABLE` path keeps the given name. Drift check: no changes. Verified: `pg_constraint` lists `UQ_muscle_group_code`, and inserting a duplicate `chest` fails with a unique violation. That migration had only reached the local dev DB, and one migration avoids a hand-written data backfill. All constraint names were explicit on generation. After `migration:run`, `migration:generate -- src/exercise/migrations/Check` reported "No changes in database schema were found", and no file was created.
 - `npm run seed:exercises` run twice against the local DB. The first run logged `Exercise catalog seeded {muscleGroupCount: 14, exerciseCount: 32}`, and the second logged `Exercise catalog already populated, seed skipped`. Counts were 14 / 32 / 70 (muscle_group / exercise / exercise_muscle_group).
 - Docker: `docker compose down -v` was **not run**, because the agent's permission guard blocked wiping the local volume. Ran `docker compose up --build -d` on the existing volume instead. After the catalog redesign, logs show `Exercise catalog already populated, seed skipped` and then `Nest application successfully started`, `GET /health` = 200, and `docker compose stop api` → exit code `143`. The fresh-DB migrate-on-boot path is covered by the e2e suite on a new Testcontainers Postgres.
 
@@ -563,13 +584,13 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
 - T1: Unit registry (`UNIT_REGISTRY`, `SUPPORTED_UNIT_CODES`), `UnitConversionService` (membership through `includes`, so `'constructor'` is rejected; no rounding; throws on unknown units), the `@IsSupportedUnit()` validator via `ValidateBy` with `context.errorCode = UNSUPPORTED_UNIT`, and `UnitModule` (not imported by `AppModule` yet). There are 3 specs. One proves the end-to-end `validationExceptionFactory` mapping, and `unit-registry-extension.spec.ts` proves that `stone` works with only a registry change (AC 4).
-- T2/T3: `normalizeExerciseName` helper and spec. `ExerciseEntity` (uuidv7 PK), `MuscleGroupEntity` (entity supplied by the author: uuidv7 `id` PK + `code` varchar; no display name; **no unique constraint on `code`**) and `ExerciseMuscleGroupEntity` (composite PK `(exerciseId, muscleGroupId)`, CASCADE FK to `exercise`, NO ACTION FK to `muscle_group.id`, so a muscle group that is still mapped cannot be deleted). `ExerciseRepository.findByNormalizedNames` loads `muscleGroups.muscleGroup`, and `resolveMetadata` still returns muscle-group **codes**. **Deviation:** the mapping column is `muscleGroupId` (uuid), not `muscleGroup` (varchar). The generated migration has the CLAUDE.md edits (no `name`, `schema` constant from `WORKOUT_DB_SCHEMA` including the FK `REFERENCES`, one clause per line).
+- T2/T3: `normalizeExerciseName` helper and spec. `ExerciseEntity` (uuidv7 PK), `MuscleGroupEntity` (entity supplied by the author: uuidv7 `id` PK + `code` varchar with `UQ_muscle_group_code`; no display name) and `ExerciseMuscleGroupEntity` (composite PK `(exerciseId, muscleGroupId)`, CASCADE FK to `exercise`, NO ACTION FK to `muscle_group.id`, so a muscle group that is still mapped cannot be deleted). `ExerciseRepository.findByNormalizedNames` loads `muscleGroups.muscleGroup`, and `resolveMetadata` still returns muscle-group **codes**. **Deviation:** the mapping column is `muscleGroupId` (uuid), not `muscleGroup` (varchar). The generated migration has the CLAUDE.md edits (no `name`, `schema` constant from `WORKOUT_DB_SCHEMA` including the FK `REFERENCES`, one clause per line).
 - T4 (revised at the author's request: seeding must live only in the script, so it can be removed at any time): `ExerciseRepository` uses the factory-provider shape with the native `Repository` constructor, registered in one line via the shared `provideRepository(RepositoryClass, EntityClass)` helper (`src/shared/helpers/repository.helper.ts`). **Story 2.2's workout repositories must use the same helper, and the architecture doc's "Repository Shape" section should be updated to match.** `ExerciseService` only has `resolveMetadata`: it takes normalized keys and returns a `Map` with sorted muscle groups, and unknown keys are absent. **Deviation from AC 9 / T4 wording:** there is no `ExerciseService.seed` and no `ExerciseMuscleGroupRepository`. All seed logic is `seedExercises(dataSource, muscleGroups, exercises)` in `src/scripts/seed-exercises.ts`. `ExerciseDefinitionType` moved to `src/scripts/types/`. `bootstrap()` runs only under `require.main === module`, so tests can import `seedExercises`.
 - Catalog ownership (author decision, so the mapping can later be configured through an admin UI or API): **the DB is the source of truth, and the JSON files are only initial data.** The seed runs in one transaction and does nothing (it logs `seed skipped`) if `muscle_group` or `exercise` already has any row. Otherwise it inserts the muscle groups (mapping code → generated id), then the exercises, then their mappings. A code in `exercises.json` that is missing from `muscle-groups.json` fails the seed with a NOT NULL violation on `muscleGroupId`. **Deviation from AC 9/10:** re-seeding after editing the JSON no longer changes an existing catalog. Changes to a populated catalog will go through the future admin API. No admin endpoints were built. Future admin API notes: renaming an exercise must keep its `normalizedName` (workouts join on it), or an alias table is needed.
-- T5: `exercises.json` has 32 lifts, including Bench Press, Overhead Press, Dumbbell Shoulder Press and Push Press (all mapped to `shoulders`). Landmine Press is not included. `muscle-groups.json` is a plain array of 14 codes, and every code used in `exercises.json` exists in it (the real-data e2e enforces this). The seed script reads the JSON via `readFileSync` + `__dirname`, and `seed:exercises` was added to the npm scripts. Removing seeding means deleting `src/scripts/seed-exercises.ts`, `src/scripts/types/`, `src/scripts/tests/`, the npm script and the compose `command`.
+- T5: `exercises.json` has 32 lifts, including Bench Press, Overhead Press, Dumbbell Shoulder Press and Push Press (all mapped to `shoulders`). Landmine Press is not included. `muscle-groups.json` is a plain array of 14 codes, and every code used in `exercises.json` exists in it (the real-data e2e enforces this). Both JSON files live in `src/scripts/data/` and are imported directly (`import exercises from './data/exercises.json'`, relying on `resolveJsonModule`). The build emits them to `dist/scripts/data/`. The seed script previously read them with `readFileSync`, and `seed:exercises` was added to the npm scripts. Removing seeding means deleting `src/scripts/`, the npm script and the compose `command`.
 - T6: `api.command` = `sh -c 'node dist/scripts/seed-exercises.js && exec node dist/main.js'`.
-- T7: `exercise.e2e-spec.ts` covers the migration on boot and `resolveMetadata`, with rows inserted directly so it does not depend on the script. `src/scripts/tests/seed-exercises.e2e-spec.ts` covers seeding an empty catalog, leaving a populated catalog untouched, and seeding the real data files.
-- T8: build, lint, typecheck and `npm test` are green (unit 25/25, e2e 8/8). Both dist artifacts are present, and the `'kg'|'lb'` literal grep is empty outside tests.
+- T7: `exercise.e2e-spec.ts` covers the migration on boot and `resolveMetadata`, with rows inserted directly so it does not depend on the script. The seed e2e spec was removed by the author, so the seed has no automated test.
+- T8: build, lint, typecheck and `npm test` are green (unit 25/25, e2e 5/5). Both dist artifacts are present, and the `'kg'|'lb'` literal grep is empty outside tests.
 
 ### File List
 
@@ -585,18 +606,17 @@ Claude Opus 5.5 (claude-opus-5-5)
 - src/exercise/entities/exercise.entity.ts (new)
 - src/exercise/entities/exercise-muscle-group.entity.ts (new)
 - src/exercise/entities/muscle-group.entity.ts (new)
-- src/exercise/migrations/1796142979233-create-exercise-and-muscle-group-tables.ts (new, generated)
+- src/exercise/migrations/1796144632375-create-exercise-and-muscle-group-tables.ts (new, generated)
 - src/exercise/repositories/exercise.repository.ts (new)
 - src/exercise/services/exercise.service.ts (new)
 - src/exercise/helpers/exercise-name.helper.ts (new)
 - src/exercise/types/exercise-metadata.type.ts (new)
-- src/exercise/data/exercises.json (new)
-- src/exercise/data/muscle-groups.json (new)
 - src/exercise/tests/exercise-name.helper.spec.ts (new)
 - src/exercise/tests/exercise.e2e-spec.ts (new)
 - src/scripts/seed-exercises.ts (new)
 - src/scripts/types/exercise-definition.type.ts (new)
-- src/scripts/tests/seed-exercises.e2e-spec.ts (new)
+- src/scripts/data/exercises.json (new)
+- src/scripts/data/muscle-groups.json (new)
 - src/app.module.ts (modified)
 - package.json (modified)
 - docker-compose.yml (modified)
@@ -611,3 +631,6 @@ Claude Opus 5.5 (claude-opus-5-5)
 - 2026-12-01: Renamed the migration `CreateExerciseTables` → `CreateExerciseAndMuscleGroupTables` (author request).
 - 2026-12-01: Renamed the migration file to kebab-case (`1796142109999-create-exercise-and-muscle-group-tables.ts`); class name unchanged (author request).
 - 2026-12-01: Switched to the author's `MuscleGroupEntity` (uuid `id` PK + `code`). The mapping now references `muscle_group.id` via `muscleGroupId`, the migration was regenerated, `muscle-groups.json` became a list of codes, and `MuscleGroupDefinitionType` was removed.
+- 2026-12-01: Moved the seed data to `src/scripts/data/` and replaced `readFileSync` with direct JSON imports (author request). The author removed `src/scripts/tests/seed-exercises.e2e-spec.ts`, so the seed is now verified manually: seeding an empty temporary DB from the built script gave 14 / 32 / 70 rows, and re-runs skip.
+- 2026-12-02: Added the `UQ_muscle_group_code` unique constraint on `muscle_group.code` and regenerated the single migration (`1796144632375-create-exercise-and-muscle-group-tables.ts`) so the constraint keeps its explicit name.
+- 2026-12-02: Updated the related docs to the reviewed design (author request): this story's ACs, Tasks, Files table and Dev Notes (*changed/removed in review* markers), `architecture.md`, `epics.md`, `prd.md`, `AI_WORKFLOW.md` (story 2-1 review example) and `CLAUDE.md` (kebab-case migration file names).
