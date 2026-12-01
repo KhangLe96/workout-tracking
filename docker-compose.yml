@@ -36,6 +36,7 @@ services:
       WHITELIST_DOMAINS: ${WHITELIST_DOMAINS:-localhost:*}
     ports:
       - '3000:3000'
+    command: ['sh', '-c', 'node dist/scripts/seed-exercises.js && exec node dist/main.js']
     init: true
     stop_grace_period: 30s
 

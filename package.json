@@ -15,6 +15,7 @@
     "typeorm": "node --env-file-if-exists=.env -r ts-node/register -r tsconfig-paths/register ./node_modules/typeorm/cli.js -d src/shared/database/data-source.ts",
     "migration:generate": "npm run typeorm -- migration:generate",
     "migration:run": "npm run typeorm -- migration:run",
+    "seed:exercises": "node --env-file-if-exists=.env -r ts-node/register -r tsconfig-paths/register src/scripts/seed-exercises.ts",
     "test:unit": "jest --config jest.json",
     "test:e2e": "jest --config jest-e2e.json --runInBand",
     "test": "npm run test:unit && npm run test:e2e"

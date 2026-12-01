@@ -7,9 +7,16 @@ import { throttlerConfig } from '~shared/config/throttler.config';
 import { typeOrmConfig } from '~shared/config/typeorm.config';
 import { AllExceptionsFilter } from '~shared/filters/all-exceptions.filter';
 import { HealthModule } from '~health/health.module';
+import { ExerciseModule } from '~exercise/exercise.module';
 
 @Module({
-    imports: [ConfigModule.forRoot({ isGlobal: true, validate }), throttlerConfig, typeOrmConfig, HealthModule],
+    imports: [
+        ConfigModule.forRoot({ isGlobal: true, validate }),
+        throttlerConfig,
+        typeOrmConfig,
+        HealthModule,
+        ExerciseModule
+    ],
     providers: [
         {
             provide: APP_GUARD,
