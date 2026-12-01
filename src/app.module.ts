@@ -8,6 +8,7 @@ import { typeOrmConfig } from '~shared/config/typeorm.config';
 import { AllExceptionsFilter } from '~shared/filters/all-exceptions.filter';
 import { HealthModule } from '~health/health.module';
 import { ExerciseModule } from '~exercise/exercise.module';
+import { WorkoutModule } from '~workout/workout.module';
 
 @Module({
     imports: [
@@ -15,7 +16,8 @@ import { ExerciseModule } from '~exercise/exercise.module';
         throttlerConfig,
         typeOrmConfig,
         HealthModule,
-        ExerciseModule
+        ExerciseModule,
+        WorkoutModule
     ],
     providers: [
         {

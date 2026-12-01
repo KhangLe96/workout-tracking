@@ -1,6 +1,6 @@
 # Story 2.2: Log a workout session in one atomic request
 
-Status: ready-for-dev
+Status: review
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -42,30 +42,30 @@ so that the whole session is stored correctly on my local workout day, or reject
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Config: request limits** (AC 5)
-  - [ ] `EnvironmentVariablesValidation`: add `MAX_ENTRIES_PER_REQUEST: number = 50` and `MAX_SETS_PER_ENTRY: number = 20` (`@IsInt() @Min(1)`).
-  - [ ] `.env.example`, `docker-compose.yml` (`api.environment`) and `src/shared/tests/e2e-env.setup.ts` get both variables.
-  - [ ] `src/shared/validations/array-max-size-from-env.validator.ts`: `@ArrayMaxSizeFromEnv(key)`. See *Request limits*.
-- [ ] **T2. Shared pieces** (AC 3, 10)
-  - [ ] `src/shared/transformers/numeric-column.transformer.ts`: `NumericColumnTransformer`.
-  - [ ] `src/shared/http/dto/user-param.dto.ts`: `UserParamDto` (`@IsUUID('all') userId`).
-- [ ] **T3. Entities and migration** (AC 10, 11)
-  - [ ] `src/workout/entities/workout-entry.entity.ts`, `src/workout/entities/workout-set.entity.ts`.
-  - [ ] Generate `npm run migration:generate -- src/workout/migrations/create-workout-tables`, then apply the CLAUDE.md edits. See *Migration*.
-- [ ] **T4. Repositories** (AC 13): `WorkoutEntryRepository.insertMany`, `WorkoutSetRepository.insertMany`, both registered with `provideRepository`.
-- [ ] **T5. Service** (AC 2, 7–9, 11–13): `WorkoutService.logWorkout` and its private date rule; types `LogWorkoutParamsType`, `WorkoutEntryWithExerciseType`.
-- [ ] **T6. HTTP layer** (AC 1–5, 15)
-  - [ ] Request DTOs: `create-workout.dto.ts`, `create-workout-entry.dto.ts`, `create-workout-set.dto.ts`.
-  - [ ] Response DTOs: `create-workout-response.dto.ts`, `workout-entry-response.dto.ts`, `workout-set-response.dto.ts`, `workout-exercise-response.dto.ts`.
-  - [ ] `src/workout/constants/workout.constant.ts` (`WORKOUT_DATE_PATTERN`, `CALENDAR_DATE_PATTERN`).
-  - [ ] `WorkoutEntryResponseMapper` (`http/mappers`), `WorkoutController` (`POST`).
-  - [ ] `WorkoutModule` (imports `UnitModule`, `ExerciseModule`), added to `AppModule.imports`.
-- [ ] **T7. Tests** (AC 3–6, 9, 12–14): `workout.service.spec.ts`, `create-workout.e2e-spec.ts`, `workout-concurrency.e2e-spec.ts`. See *Testing*.
-- [ ] **T8. Verify** (AC 10, 15, 16)
-  - [ ] `npm run build && npm run lint && npm run typecheck && npm test` green.
-  - [ ] Migration drift check: after `npm run migration:run`, `npm run migration:generate -- src/workout/migrations/check` reports **no changes** (no file created).
-  - [ ] `grep -rnE "'(kg|lb)'" src --include=*.ts | grep -v /tests/` prints nothing.
-  - [ ] `npm run start:dev`, open `/api/docs`: the `POST` shows the request/response schemas, `unit` enum `kg, lb`, and `400`/`413` envelopes. One manual `curl` POST returns `201`.
+- [x] **T1. Config: request limits** (AC 5)
+  - [x] `EnvironmentVariablesValidation`: add `MAX_ENTRIES_PER_REQUEST: number = 50` and `MAX_SETS_PER_ENTRY: number = 20` (`@IsInt() @Min(1)`).
+  - [x] `.env.example`, `docker-compose.yml` (`api.environment`) and `src/shared/tests/e2e-env.setup.ts` get both variables.
+  - [x] `src/shared/validations/array-max-size-from-env.validator.ts`: `@ArrayMaxSizeFromEnv(key)`. See *Request limits*.
+- [x] **T2. Shared pieces** (AC 3, 10)
+  - [x] `src/shared/transformers/numeric-column.transformer.ts`: `NumericColumnTransformer`.
+  - [x] `src/shared/http/dto/user-param.dto.ts`: `UserParamDto` (`@IsUUID('all') userId`).
+- [x] **T3. Entities and migration** (AC 10, 11)
+  - [x] `src/workout/entities/workout-entry.entity.ts`, `src/workout/entities/workout-set.entity.ts`.
+  - [x] Generate `npm run migration:generate -- src/workout/migrations/create-workout-tables`, then apply the CLAUDE.md edits. See *Migration*.
+- [x] **T4. Repositories** (AC 13): `WorkoutEntryRepository.insertMany`, `WorkoutSetRepository.insertMany`, both registered with `provideRepository`.
+- [x] **T5. Service** (AC 2, 7–9, 11–13): `WorkoutService.logWorkout` and its private date rule; types `LogWorkoutParamsType`, `WorkoutEntryWithExerciseType`.
+- [x] **T6. HTTP layer** (AC 1–5, 15)
+  - [x] Request DTOs: `create-workout.dto.ts`, `create-workout-entry.dto.ts`, `create-workout-set.dto.ts`.
+  - [x] Response DTOs: `create-workout-response.dto.ts`, `workout-entry-response.dto.ts`, `workout-set-response.dto.ts`, `workout-exercise-response.dto.ts`.
+  - [x] `src/workout/constants/workout.constant.ts` (`WORKOUT_DATE_PATTERN`, `CALENDAR_DATE_PATTERN`).
+  - [x] `WorkoutEntryResponseMapper` (`http/mappers`), `WorkoutController` (`POST`).
+  - [x] `WorkoutModule` (imports `UnitModule`, `ExerciseModule`), added to `AppModule.imports`.
+- [x] **T7. Tests** (AC 3–6, 9, 12–14): `workout.service.spec.ts`, `create-workout.e2e-spec.ts`, `workout-concurrency.e2e-spec.ts`. See *Testing*.
+- [x] **T8. Verify** (AC 10, 15, 16)
+  - [x] `npm run build && npm run lint && npm run typecheck && npm test` green.
+  - [x] Migration drift check: after `npm run migration:run`, `npm run migration:generate -- src/workout/migrations/check` reports **no changes** (no file created).
+  - [x] `grep -rnE "'(kg|lb)'" src --include=*.ts | grep -v /tests/` prints nothing.
+  - [x] `npm run start:dev`, open `/api/docs`: the `POST` shows the request/response schemas, `unit` enum `kg, lb`, and `400`/`413` envelopes. One manual `curl` POST returns `201`.
 
 ## Dev Notes
 
@@ -642,12 +642,61 @@ Not tested automatically: the Swagger document (checked manually in T8), and 50 
 
 ### Agent Model Used
 
-{{agent_model_name_version}}
+Claude Opus 5.5 (claude-opus-5-5)
 
 ### Debug Log References
+
+- Unit spec fakes needed `create`: the service builds rows with `repository.create(...)` (pure construction, no DB call), so the fakes return the row unchanged.
+- Mutation check of AC 13: writing entries through the unbound `this.workoutEntryRepository` makes the e2e rollback test fail (entries count 1), so the test really guards the transaction. Reverted.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- Implemented `POST /api/v1/users/:userId/workouts` exactly as specified in Dev Notes: env-driven limits via lazy `@ArrayMaxSizeFromEnv` (reuses the factory's `arrayMaxSize` → 413 mapping, no factory change), `NumericColumnTransformer`, `UserParamDto`, both entities, generated migration, `insertMany` repositories, `WorkoutService.logWorkout` (one transaction, `withRepository`-bound repos only, private `Intl` date rule, metadata resolved after commit), DTOs, mapper (rounding only there), controller and `WorkoutModule` (no exports).
+- Migrations split per table at the author's request: `1796148513609-create-workout-entry-table.ts` (table + its two indexes), then `1796148521215-create-workout-set-table.ts` (table, `IDX_workout_set_entryId`, `FK_workout_set_entryId`). Both generated, not hand-written: the entry migration was generated with `WorkoutSetEntity` and the `sets` relation temporarily hidden, then the set migration after restoring them. Every PK/FK/IDX name is explicit (no hashes). Post-generation edits applied (no `name`, `schema` constant, one clause per line). Drift check after `migration:run`: "No changes in database schema were found".
+- `entry.date ?? params.date` is cast `as string` (DTO guarantees one is set); no `DomainException` in the service.
+- Rows are built with `this.workout…Repository.create(...)` outside the bound repos: `create` only instantiates the entity and does not write, so all writes still go through the transaction-bound instances.
+- Tests: `workout.service.spec.ts` (6 cases: midnight boundaries with and without timezone, forward crossing, calendar date, entry override, lb conversion and key normalization); `create-workout.e2e-spec.ts` (happy path + DB check, timestamp/timezone, multi-field 400, 9 single-field 400 cases including the missing-unit decorator-order guard, UNSUPPORTED_UNIT alone and mixed, two 413 cases, zero rows after every rejection, forced set-insert failure rollback); `workout-concurrency.e2e-spec.ts` (10 parallel requests → 10 entries, 30 distinct sets, identical (reps, weight) multiset).
+- Verification: `npm run build`, `lint`, `typecheck` clean; `npm test` 31 unit + 22 e2e passing; `'kg'|'lb'` literal grep outside tests prints nothing; Swagger shows request/response schemas, unit enum `kg, lb` from the registry, and 400/413 `ErrorResponseDto`; manual curl (`nest start` on PORT=3001, since the Docker API holds 3000) returned 201 with `date 2026-11-24`, `weightKg 45.36`, `volumeKg 226.8`.
+- Bind-parameter note: one INSERT per table per request. At the defaults (50 × 20 = 1,000 sets × 5 columns) this is far below Postgres's 65,535 limit; limits above ~13k sets per request would need chunking.
+- Variances (as planned in Dev Notes): ascending `IDX_workout_entry_userId_workoutDate_id`; lazy env-read array limit validator; extra response DTO/type/constant files; `WorkoutModule` exports nothing until 4.1.
+- Defaults taken for the author's open questions: request `date` optional when every entry has its own; `reps ≤ 1000`, `weight ≤ 10000` (≤ 3 dp); lazy env-read validator.
 
 ### File List
+- `.env.example`
+- `docker-compose.yml`
+- `src/app.module.ts`
+- `src/shared/validations/environment-variables.validation.ts`
+- `src/shared/validations/array-max-size-from-env.validator.ts` (new)
+- `src/shared/tests/e2e-env.setup.ts`
+- `src/shared/transformers/numeric-column.transformer.ts` (new)
+- `src/shared/http/dto/user-param.dto.ts` (new)
+- `src/workout/workout.module.ts` (new)
+- `src/workout/constants/workout.constant.ts` (new)
+- `src/workout/entities/workout-entry.entity.ts` (new)
+- `src/workout/entities/workout-set.entity.ts` (new)
+- `src/workout/migrations/1796148513609-create-workout-entry-table.ts` (new)
+- `src/workout/migrations/1796148521215-create-workout-set-table.ts` (new)
+- `src/workout/repositories/workout-entry.repository.ts` (new)
+- `src/workout/repositories/workout-set.repository.ts` (new)
+- `src/workout/services/workout.service.ts` (new)
+- `src/workout/types/log-workout-params.type.ts` (new)
+- `src/workout/types/workout-entry-with-exercise.type.ts` (new)
+- `src/workout/http/controllers/workout.controller.ts` (new)
+- `src/workout/http/dto/create-workout.dto.ts` (new)
+- `src/workout/http/dto/create-workout-entry.dto.ts` (new)
+- `src/workout/http/dto/create-workout-set.dto.ts` (new)
+- `src/workout/http/dto/create-workout-response.dto.ts` (new)
+- `src/workout/http/dto/workout-entry-response.dto.ts` (new)
+- `src/workout/http/dto/workout-set-response.dto.ts` (new)
+- `src/workout/http/dto/workout-exercise-response.dto.ts` (new)
+- `src/workout/http/mappers/workout-entry-response.mapper.ts` (new)
+- `src/workout/tests/workout.service.spec.ts` (new)
+- `src/workout/tests/create-workout.e2e-spec.ts` (new)
+- `src/workout/tests/workout-concurrency.e2e-spec.ts` (new)
+- `_bmad-output/implementation-artifacts/sprint-status.yaml`
+
+## Change Log
+
+- 2026-12-02: Implemented Story 2.2: atomic `POST /users/:userId/workouts` with env-driven request limits, workout entry/set tables and migration, timezone-aware date rule, unit tests and e2e (validation, 413, rollback, concurrency). Status → review.
+- 2026-12-02: Split the workout migration into `create-workout-entry-table` and `create-workout-set-table` (both regenerated; drift check clean).

@@ -52,7 +52,7 @@ development_status:
   # Epic 2: Log Workouts in Any Supported Unit
   epic-2: in-progress
   2-1-unit-registry-and-configurable-exercise-metadata: review
-  2-2-log-a-workout-session-in-one-atomic-request: ready-for-dev
+  2-2-log-a-workout-session-in-one-atomic-request: review
   epic-2-retrospective: optional
 
   # Epic 3: Browse and Filter Workout History

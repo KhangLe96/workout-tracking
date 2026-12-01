@@ -18,7 +18,6 @@ export class EnvironmentVariablesValidation {
     @Matches(/^\d+(b|kb|mb)$/i)
     BODY_LIMIT: string = '1mb';
 
-    // milliseconds (throttler v5)
     @IsInt()
     @Min(1)
     THROTTLE_TTL: number = 60000;
@@ -26,6 +25,14 @@ export class EnvironmentVariablesValidation {
     @IsInt()
     @Min(1)
     THROTTLE_LIMIT: number = 100;
+
+    @IsInt()
+    @Min(1)
+    MAX_ENTRIES_PER_REQUEST: number = 50;
+
+    @IsInt()
+    @Min(1)
+    MAX_SETS_PER_ENTRY: number = 20;
 
     // comma-separated; split in cors.config
     @IsString()
@@ -45,7 +52,6 @@ export class EnvironmentVariablesValidation {
     @IsNotEmpty()
     DB_USERNAME: string = 'postgres';
 
-    // no default: a secret
     @IsString()
     @IsNotEmpty()
     DB_PASSWORD!: string;
@@ -54,7 +60,6 @@ export class EnvironmentVariablesValidation {
     @IsNotEmpty()
     DB_NAME: string = 'workout_tracking';
 
-    // used as an SQL identifier, so restrict it
     @Matches(/^[a-z_][a-z0-9_]*$/)
     WORKOUT_DB_SCHEMA: string = 'workout';
 }
