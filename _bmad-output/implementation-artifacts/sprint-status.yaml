@@ -1,5 +1,5 @@
 # generated: 2026-11-30T15:27:44Z
-# last_updated: 2026-12-01T00:00:00Z
+# last_updated: 2026-12-02T00:00:00Z
 # project: workout-tracking
 # project_key: NOKEY
 # tracking_system: file-system
@@ -35,7 +35,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-11-30T15:27:44Z
-last_updated: 2026-12-01T00:00:00Z
+last_updated: 2026-12-02T00:00:00Z
 project: workout-tracking
 project_key: NOKEY
 tracking_system: file-system
@@ -52,7 +52,7 @@ development_status:
   # Epic 2: Log Workouts in Any Supported Unit
   epic-2: in-progress
   2-1-unit-registry-and-configurable-exercise-metadata: review
-  2-2-log-a-workout-session-in-one-atomic-request: backlog
+  2-2-log-a-workout-session-in-one-atomic-request: ready-for-dev
   epic-2-retrospective: optional
 
   # Epic 3: Browse and Filter Workout History
