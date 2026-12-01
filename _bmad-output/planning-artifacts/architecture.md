@@ -225,7 +225,7 @@ Trade-off accepted: these versions get no further patches (Nest 10.0.0 dates fro
 | Unit conversion | Services work in kg only; response mappers convert to the requested/original unit and round to 2 dp. |
 | Error codes | `ErrorCodeEnum`: `VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `INVALID_CURSOR`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`. |
 | Error flow | Services throw `DomainException(code, message, details?)`; one global `AllExceptionsFilter` maps domain errors, `HttpException`s (incl. throttler/CORS/404) and unknown errors to the envelope `{ error: { code, message, details[], requestId } }`. |
-| Validation | Global `ValidationPipe({ whitelist, forbidNonWhitelisted, transform })` with an `exceptionFactory` that flattens nested errors into field paths (`entries[1].sets[0].unit`), each detail `{ field, issue, code }`. Top-level code is `UNSUPPORTED_UNIT` only when every detail is an unsupported unit; otherwise `VALIDATION_ERROR`. `ArrayMaxSize` breaches (entries > `MAX_ENTRIES_PER_REQUEST`, sets > `MAX_SETS_PER_ENTRY`) → `413 PAYLOAD_TOO_LARGE`. |
+| Validation | Global `ValidationPipe({ whitelist, forbidNonWhitelisted, transform })` with an `exceptionFactory` that flattens nested errors into field paths (`entries[1].sets[0].unit`), each detail `{ field, issue, code }`. Top-level code is `UNSUPPORTED_UNIT` only when every detail is an unsupported unit; otherwise `VALIDATION_ERROR`. `ArrayMaxSize` breaches (entries > `MAX_ENTRIES_PER_REQUEST`, sets > `MAX_SETS_PER_ENTRY`, fixed constants 50 and 20 in `src/workout/constants/workout.constant.ts`) → `413 PAYLOAD_TOO_LARGE`. |
 | Cross-field checks | Class-level validator on query DTOs: `from > to` or unparseable range dates → `INVALID_DATE_RANGE`. |
 | Unit registry | Code constant (unit code → factor to kg, 1 lb = 0.45359237 kg), injected via `UnitConversionService`; drives `@IsSupportedUnit()`, conversion, Swagger enums and error messages. |
 | API docs | `@nestjs/swagger` 7.3.0 decorators on DTO + response classes; shared error-envelope schema; served at `/api/docs`. |
@@ -240,7 +240,7 @@ Not applicable (headless API).
 |---|---|
 | Runtime | Node 26 LTS (`node:26-alpine`), multi-stage `Dockerfile`, production deps only, non-root user. |
 | Local orchestration | `docker-compose.yml`: `db` (`postgres:18-alpine`, `pg_isready` healthcheck, named volume) + `api` (`depends_on: db: service_healthy`, command `sh -c 'node dist/scripts/seed-exercises.js && exec node dist/main.js'` (`exec` keeps Node as docker-init's direct child so SIGTERM reaches it), `init: true`, `stop_grace_period`). |
-| Configuration | `@nestjs/config` 3.2.0 with `validate()` over a typed class-validator `EnvironmentVariables` class; invalid config fails startup (FR45). Vars: `NODE_ENV` (`development`/`production`/`test`, default `production`; development = human-readable logs, otherwise JSON), `PORT`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `WORKOUT_DB_SCHEMA`, `LOG_LEVEL`, `BODY_LIMIT`, `MAX_ENTRIES_PER_REQUEST`, `MAX_SETS_PER_ENTRY`, `CURSOR_SECRET`, `THROTTLE_TTL`, `THROTTLE_LIMIT`, `WHITELIST_DOMAINS`. |
+| Configuration | `@nestjs/config` 3.2.0 with `validate()` over a typed class-validator `EnvironmentVariables` class; invalid config fails startup (FR45). Vars: `NODE_ENV` (`development`/`production`/`test`, default `production`; development = human-readable logs, otherwise JSON), `PORT`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `WORKOUT_DB_SCHEMA`, `LOG_LEVEL`, `BODY_LIMIT`, `CURSOR_SECRET`, `THROTTLE_TTL`, `THROTTLE_LIMIT`, `WHITELIST_DOMAINS`. |
 | Logging | `nest-winston` 1.9.4 + `winston` 3.11.0 (be-test's `logger.config.ts`). Console transport only: one JSON object per line (`format.timestamp()` + `format.json()`) outside development, be-test's text format in development. Nest's `Logger` delegates to it (`app.useLogger`). One line per request (`message: 'request completed'`, `requestId`, `method`, `path` (never the query string, which can carry cursors), `statusCode`, `durationMs`, `userId` when the path has `/users/:userId`). In development, be-test's text format appends these fields as JSON. Request bodies and headers are never logged. `LOG_LEVEL` uses winston levels plus `silent` (FR47, NFR23–NFR25). |
 | Request ID | `requestLoggerMiddleware` (first Express middleware): incoming `x-request-id` (reused only if ≤ 128 chars) or `randomUUID()`, stored in `res.locals.requestId`, echoed in the `x-request-id` response header, logged in the request line and used by the error filter (NFR24). |
 | Bootstrap order | One `configureApp(app)` in `src/shared/config/app-setup.config.ts`, shared by `main.ts` and `TestHelper`. App created with `{ bufferLogs: true, bodyParser: false }`. Order: `useLogger(winston)` → `requestLoggerMiddleware` → helmet → compression → `useBodyParser('json', { limit: BODY_LIMIT })` → CORS → global `ValidationPipe` → `api/v1` prefix → Swagger → shutdown hooks. The request-ID middleware runs first so body-parser (400/413) and CORS (403) rejections carry the ID and get a log line. |
@@ -465,7 +465,6 @@ async create(@Param() { userId }: UserParamDto, @Body() dto: CreateWorkoutDto) {
 - `Math.round(x * 100) / 100` in a service or repository.
 - `throw new BadRequestException('bad unit')` — bypasses the error code catalog.
 - `if (unit === 'lb')` anywhere outside the unit registry.
-- `process.env.MAX_SETS_PER_ENTRY` inside a DTO or service.
 - `groupBy(sets, 'entryId')` — use `groupBy(sets, set => set.entryId)` (CLAUDE.md).
 
 ## Project Structure & Boundaries
@@ -536,7 +535,7 @@ workout-logging/
     │   │   └── repository.helper.ts                 # provideRepository(RepositoryClass, EntityClass) factory provider
     │   └── tests/
     │       ├── test.helper.ts                       # TestHelper (ported; calls configureApp; overrideBuilder + extra controllers)
-    │       ├── e2e-env.setup.ts                     # Jest setupFiles: test env vars (silent logs, high throttle limit, 1kb body)
+    │       ├── e2e-env.setup.ts                     # Jest setupFiles: test env vars (silent logs, high throttle limit, 8kb body)
     │       ├── mocks/
     │       │   └── error-probe.controller.ts        # test-only routes for 500 / 429 / 400
     │       ├── database-test.helper.ts              # truncate tables between suites

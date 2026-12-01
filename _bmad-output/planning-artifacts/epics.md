@@ -158,7 +158,7 @@ NFR28: The full test suite runs with a single command and is deterministic (no r
 
 **Cross-cutting platform (before any endpoint)**
 
-- Environment config via `@nestjs/config` with a class-validator `EnvironmentVariables` class; invalid config fails startup. Vars: `PORT`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `WORKOUT_DB_SCHEMA`, `LOG_LEVEL`, `BODY_LIMIT`, `MAX_ENTRIES_PER_REQUEST`, `MAX_SETS_PER_ENTRY`, `CURSOR_SECRET`, `THROTTLE_TTL`, `THROTTLE_LIMIT`, `WHITELIST_DOMAINS`. Access via `ConfigService<EnvironmentVariables, true>`; `process.env` only in config validation, data-source options and migration `schema` constants.
+- Environment config via `@nestjs/config` with a class-validator `EnvironmentVariables` class; invalid config fails startup. Vars: `PORT`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `WORKOUT_DB_SCHEMA`, `LOG_LEVEL`, `BODY_LIMIT`, `CURSOR_SECRET`, `THROTTLE_TTL`, `THROTTLE_LIMIT`, `WHITELIST_DOMAINS`. Access via `ConfigService<EnvironmentVariables, true>`; `process.env` only in config validation, data-source options and migration `schema` constants.
 - Structured logging with `nest-winston` (be-test's logger config, JSON console): a first-position middleware takes the request ID from incoming `x-request-id` or `randomUUID()`, echoes it in the response header and logs one line per request with `userId` (from `req.params`, fallback URL regex); bodies and headers not logged; human-readable format in development only; no `console.*`.
 - Error contract: `ErrorCodeEnum` (`VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `INVALID_CURSOR`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`), `DomainException`, one global `AllExceptionsFilter` producing `{ error: { code, message, details[], requestId } }`. Non-domain mapping: 400 (incl. malformed JSON) → `VALIDATION_ERROR`, CORS 403 → `CORS_ORIGIN_NOT_ALLOWED`, 404 → `NOT_FOUND`, 413 → `PAYLOAD_TOO_LARGE`, 429 → `RATE_LIMITED`, other → `500 INTERNAL_ERROR`; 5xx logged once with stack.
 - Validation `exceptionFactory` flattens nested errors into field paths (`entries[1].sets[0].unit`), each detail `{ field, issue, code }`; top-level `UNSUPPORTED_UNIT` only when every detail is an unsupported unit; `ArrayMaxSize` breaches → `413 PAYLOAD_TOO_LARGE`.
@@ -468,7 +468,7 @@ So that the whole session is stored correctly on my local workout day, or reject
 **When** the request is validated
 **Then** a non-UUID `userId`, a missing or null resolved date, an invalid date or timestamp, an invalid IANA `timezone`, an empty/blank `exerciseName`, negative `weight`, `reps` that is 0, negative or non-integer, an empty `sets` array or an empty `entries` array returns `400 VALIDATION_ERROR` with one detail per offending field path (FR35)
 **And** an unregistered unit returns `400 UNSUPPORTED_UNIT` with the field path (e.g. `entries[1].sets[0].unit`) and the supported units listed; if other errors are also present the code is `VALIDATION_ERROR` (FR34)
-**And** more than `MAX_ENTRIES_PER_REQUEST` (default 50) entries or more than `MAX_SETS_PER_ENTRY` (default 20) sets returns `413 PAYLOAD_TOO_LARGE` (FR37)
+**And** more than `MAX_ENTRIES_PER_REQUEST` (50) entries or more than `MAX_SETS_PER_ENTRY` (20) sets (fixed constants) returns `413 PAYLOAD_TOO_LARGE` (FR37)
 **And** nothing is persisted for any rejected request
 
 *Dates and timezones*

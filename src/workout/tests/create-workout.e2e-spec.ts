@@ -6,6 +6,7 @@ import { MuscleGroupEntity } from '~exercise/entities/muscle-group.entity';
 import { ErrorCodeEnum } from '~shared/enums/error-code.enum';
 import { DatabaseTestHelper } from '~shared/tests/database-test.helper';
 import { TestHelper } from '~shared/tests/test.helper';
+import { MAX_ENTRIES_PER_REQUEST, MAX_SETS_PER_ENTRY } from '~workout/constants/workout.constant';
 import { WorkoutSetRepository } from '~workout/repositories/workout-set.repository';
 
 describe('POST /api/v1/users/:userId/workouts', () => {
@@ -188,10 +189,16 @@ describe('POST /api/v1/users/:userId/workouts', () => {
     });
 
     it.each([
-        ['more entries than MAX_ENTRIES_PER_REQUEST', { date: '2026-11-24', entries: Array(4).fill(validEntry) }],
+        [
+            'more entries than MAX_ENTRIES_PER_REQUEST',
+            { date: '2026-11-24', entries: Array(MAX_ENTRIES_PER_REQUEST + 1).fill(validEntry) }
+        ],
         [
             'more sets than MAX_SETS_PER_ENTRY',
-            { date: '2026-11-24', entries: [{ exerciseName: 'Bench Press', sets: Array(4).fill(validSet) }] }
+            {
+                date: '2026-11-24',
+                entries: [{ exerciseName: 'Bench Press', sets: Array(MAX_SETS_PER_ENTRY + 1).fill(validSet) }]
+            }
         ]
     ])('rejects %s with 413 PAYLOAD_TOO_LARGE', async (_case, body) => {
         const response = await testHelper.post(url).send(body);

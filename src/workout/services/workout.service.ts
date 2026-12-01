@@ -24,7 +24,6 @@ export class WorkoutService {
 
     async logWorkout(params: LogWorkoutParamsType): Promise<WorkoutEntryWithExerciseType[]> {
         const entries = await this.dataSource.transaction(async (manager) => {
-            // Only these bound repositories write inside the transaction.
             const entryRepository = manager.withRepository(this.workoutEntryRepository);
             const setRepository = manager.withRepository(this.workoutSetRepository);
 
@@ -40,7 +39,6 @@ export class WorkoutService {
             return savedEntries.map((savedEntry) => ({ ...savedEntry, sets: setsByEntryId[savedEntry.id] }));
         });
 
-        // A catalog read: it does not need to hold the transaction open.
         const exerciseByKey = await this.exerciseService.resolveMetadata(entries.map((entry) => entry.exerciseKey));
         return entries.map((entry) => ({ entry, exercise: exerciseByKey.get(entry.exerciseKey) ?? null }));
     }
@@ -69,6 +67,12 @@ export class WorkoutService {
         });
     }
 
+    // The local training day is resolved here, at write time, because only the request carries the client's
+    // offset or timezone:
+    // - '2026-11-24' -> stored as is, performedAt null.
+    // - '2026-11-25T01:00:00+07:00' + 'America/Los_Angeles' -> the instant's day in that zone: '2026-11-24'.
+    // - '2026-11-25T01:00:00+07:00' without timezone -> the day in the timestamp's own offset: '2026-11-25'.
+    // performedAt is the same UTC instant (2026-11-24T18:00:00Z) in both timestamp cases.
     private resolveWorkoutDate(
         date: string,
         timezone: string | undefined

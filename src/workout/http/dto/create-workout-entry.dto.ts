@@ -1,8 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayNotEmpty, IsArray, IsISO8601, IsString, Matches, ValidateIf, ValidateNested } from 'class-validator';
-import { ArrayMaxSizeFromEnv } from '~shared/validations/array-max-size-from-env.validator';
-import { WORKOUT_DATE_PATTERN } from '~workout/constants/workout.constant';
+import {
+    ArrayMaxSize,
+    ArrayNotEmpty,
+    IsArray,
+    IsISO8601, IsNotEmpty,
+    IsString,
+    Matches,
+    ValidateIf,
+    ValidateNested
+} from "class-validator";
+import { MAX_SETS_PER_ENTRY, WORKOUT_DATE_PATTERN } from '~workout/constants/workout.constant';
 import { CreateWorkoutSetDto } from '~workout/http/dto/create-workout-set.dto';
 
 export class CreateWorkoutEntryDto {
@@ -11,7 +19,7 @@ export class CreateWorkoutEntryDto {
         example: 'Bench Press'
     })
     @IsString()
-    @Matches(/\S/, { message: 'exerciseName must not be blank' })
+    @IsNotEmpty({ message: 'exerciseName must not be blank' })
     exerciseName!: string;
 
     @ApiPropertyOptional({
@@ -25,11 +33,12 @@ export class CreateWorkoutEntryDto {
 
     @ApiProperty({
         type: [CreateWorkoutSetDto],
-        description: 'At least 1, at most MAX_SETS_PER_ENTRY (default 20)'
+        minItems: 1,
+        maxItems: MAX_SETS_PER_ENTRY
     })
     @IsArray()
     @ArrayNotEmpty()
-    @ArrayMaxSizeFromEnv('MAX_SETS_PER_ENTRY')
+    @ArrayMaxSize(MAX_SETS_PER_ENTRY)
     @ValidateNested({ each: true })
     @Type(() => CreateWorkoutSetDto)
     sets!: CreateWorkoutSetDto[];

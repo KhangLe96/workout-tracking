@@ -26,14 +26,6 @@ export class EnvironmentVariablesValidation {
     @Min(1)
     THROTTLE_LIMIT: number = 100;
 
-    @IsInt()
-    @Min(1)
-    MAX_ENTRIES_PER_REQUEST: number = 50;
-
-    @IsInt()
-    @Min(1)
-    MAX_SETS_PER_ENTRY: number = 20;
-
     // comma-separated; split in cors.config
     @IsString()
     @IsNotEmpty()

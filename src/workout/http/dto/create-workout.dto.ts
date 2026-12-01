@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+    ArrayMaxSize,
     ArrayNotEmpty,
     IsArray,
     IsDefined,
@@ -11,8 +12,7 @@ import {
     ValidateIf,
     ValidateNested
 } from 'class-validator';
-import { ArrayMaxSizeFromEnv } from '~shared/validations/array-max-size-from-env.validator';
-import { WORKOUT_DATE_PATTERN } from '~workout/constants/workout.constant';
+import { MAX_ENTRIES_PER_REQUEST, WORKOUT_DATE_PATTERN } from '~workout/constants/workout.constant';
 import { CreateWorkoutEntryDto } from '~workout/http/dto/create-workout-entry.dto';
 
 export class CreateWorkoutDto {
@@ -21,7 +21,6 @@ export class CreateWorkoutDto {
             'YYYY-MM-DD or an ISO-8601 timestamp with an offset. Required unless every entry has its own date; null is rejected',
         example: '2026-11-25T01:00:00+07:00'
     })
-    // Omitted only when every entry has its own date; an explicit null is always rejected.
     @ValidateIf(
         (dto: CreateWorkoutDto) =>
             dto.date !== undefined ||
@@ -42,11 +41,12 @@ export class CreateWorkoutDto {
 
     @ApiProperty({
         type: [CreateWorkoutEntryDto],
-        description: 'At least 1, at most MAX_ENTRIES_PER_REQUEST (default 50)'
+        minItems: 1,
+        maxItems: MAX_ENTRIES_PER_REQUEST
     })
     @IsArray()
     @ArrayNotEmpty()
-    @ArrayMaxSizeFromEnv('MAX_ENTRIES_PER_REQUEST')
+    @ArrayMaxSize(MAX_ENTRIES_PER_REQUEST)
     @ValidateNested({ each: true })
     @Type(() => CreateWorkoutEntryDto)
     entries!: CreateWorkoutEntryDto[];

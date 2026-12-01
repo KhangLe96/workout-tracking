@@ -18,7 +18,7 @@ so that the whole session is stored correctly on my local workout day, or reject
 2. An entry's `date` overrides the request-level `date` when present (FR3). The request-level `date` may be omitted only when every entry has its own `date`.
 3. **Given** invalid input, **when** the request is validated, **then** each of these returns `400 VALIDATION_ERROR` with one detail per offending field path: a non-UUID `userId`; a missing resolved date (request `date` omitted and some entry has no `date`); an explicit `null` date; an invalid calendar date (e.g. `2026-02-30`) or a timestamp without an offset; an invalid IANA `timezone`; a missing, empty or blank `exerciseName`; a missing or negative `weight`, or one with more than 3 decimals; `reps` that is missing, 0, negative or not an integer; a missing `unit`; an empty `sets` array; an empty `entries` array; an unknown property (FR35).
 4. An unregistered unit returns `400 UNSUPPORTED_UNIT` with the field path (e.g. `entries[1].sets[0].unit`) and the supported units in the issue. If the request has other errors too, the top-level code is `VALIDATION_ERROR` (FR34).
-5. More than `MAX_ENTRIES_PER_REQUEST` (default 50) entries, or more than `MAX_SETS_PER_ENTRY` (default 20) sets in an entry, returns `413 PAYLOAD_TOO_LARGE` (FR37). Both limits are env variables validated at startup.
+5. More than `MAX_ENTRIES_PER_REQUEST` (50) entries, or more than `MAX_SETS_PER_ENTRY` (20) sets in an entry, returns `413 PAYLOAD_TOO_LARGE` (FR37). Both limits are fixed constants (the PRD fixes the values and does not require them to be configurable).
 6. Nothing is persisted for any rejected request.
 
 *Dates and timezones*
@@ -42,10 +42,9 @@ so that the whole session is stored correctly on my local workout day, or reject
 
 ## Tasks / Subtasks
 
-- [x] **T1. Config: request limits** (AC 5)
-  - [x] `EnvironmentVariablesValidation`: add `MAX_ENTRIES_PER_REQUEST: number = 50` and `MAX_SETS_PER_ENTRY: number = 20` (`@IsInt() @Min(1)`).
-  - [x] `.env.example`, `docker-compose.yml` (`api.environment`) and `src/shared/tests/e2e-env.setup.ts` get both variables.
-  - [x] `src/shared/validations/array-max-size-from-env.validator.ts`: `@ArrayMaxSizeFromEnv(key)`. See *Request limits*.
+- [x] **T1. Request limits** (AC 5)
+  - [x] `MAX_ENTRIES_PER_REQUEST = 50` and `MAX_SETS_PER_ENTRY = 20` in `src/workout/constants/workout.constant.ts`, applied with `@ArrayMaxSize(...)` in the request DTOs. See *Request limits*.
+  - [x] `src/shared/tests/e2e-env.setup.ts`: `BODY_LIMIT` raised to `8kb` so the 51-entry `413` payload fits.
 - [x] **T2. Shared pieces** (AC 3, 10)
   - [x] `src/shared/transformers/numeric-column.transformer.ts`: `NumericColumnTransformer`.
   - [x] `src/shared/http/dto/user-param.dto.ts`: `UserParamDto` (`@IsUUID('all') userId`).
@@ -106,20 +105,13 @@ so that the whole session is stored correctly on my local workout day, or reject
 | `src/workout/tests/workout-concurrency.e2e-spec.ts` | NEW |
 | `src/shared/transformers/numeric-column.transformer.ts` | NEW |
 | `src/shared/http/dto/user-param.dto.ts` | NEW |
-| `src/shared/validations/array-max-size-from-env.validator.ts` | NEW |
-| `src/shared/validations/environment-variables.validation.ts` | UPDATE: two limit variables |
-| `src/shared/tests/e2e-env.setup.ts` | UPDATE: two limit variables |
+| `src/shared/tests/e2e-env.setup.ts` | UPDATE: `BODY_LIMIT` `8kb` |
 | `src/app.module.ts` | UPDATE: add `WorkoutModule` |
-| `.env.example` | UPDATE |
-| `docker-compose.yml` | UPDATE: `api.environment` |
 
 ### Current state of files being updated
 
 - **`src/app.module.ts`**: `imports: [ConfigModule.forRoot({ isGlobal: true, validate }), throttlerConfig, typeOrmConfig, HealthModule, ExerciseModule]` plus the `APP_GUARD` `ThrottlerGuard` and the `APP_FILTER` `AllExceptionsFilter`. Append `WorkoutModule` and change nothing else. `UnitModule` is reached through `WorkoutModule`, so `AppModule` doesn't import it.
-- **`environment-variables.validation.ts`**: a class with defaults per property (`PORT: number = 3000`), validated by `validate(process.env)` with `enableImplicitConversion`. Add the two properties after `THROTTLE_LIMIT`, with comments in the existing style. Keep the explicit `number` types: implicit conversion needs `design:type`.
-- **`e2e-env.setup.ts`**: sets every variable explicitly ("so a developer's local .env cannot change e2e results"). Add `MAX_ENTRIES_PER_REQUEST = '3'` and `MAX_SETS_PER_ENTRY = '3'`. Small limits keep the 413 payloads under the e2e `BODY_LIMIT = '1kb'`. Nothing else depends on `1kb` now (the error-envelope e2e was removed in 1-1), so raise it only if a valid test payload actually needs more.
-- **`docker-compose.yml`** `api.environment`: add `MAX_ENTRIES_PER_REQUEST: ${MAX_ENTRIES_PER_REQUEST:-50}` and `MAX_SETS_PER_ENTRY: ${MAX_SETS_PER_ENTRY:-20}`, matching the other entries. Leave `command`, `init` and `stop_grace_period` untouched.
-- **`.env.example`**: two commented lines in the existing format (`# Maximum entries in one POST /workouts request` / `MAX_ENTRIES_PER_REQUEST=50`, same for sets).
+- **`e2e-env.setup.ts`**: sets every variable explicitly ("so a developer's local .env cannot change e2e results"). Raise `BODY_LIMIT` from `1kb` to `8kb`: the `413` case sends 51 entries (~3.9 kB). Nothing else depends on `1kb` (the error-envelope e2e was removed in 1-1).
 - **Must keep working**: `health.e2e-spec.ts`, `exercise.e2e-spec.ts`, the unit specs, `DatabaseTestHelper.truncateAll()` (it reads entity metadata, so it now also truncates `workout_entry`/`workout_set`), the Docker seed-then-start command, and `start:dev`.
 
 ### Codebase facts that drive the design
@@ -139,46 +131,19 @@ so that the whole session is stored correctly on my local workout day, or reject
 - `UnitConversionService.toKg(weight, unit)` throws a plain `Error` for an unknown unit. That can't happen after DTO validation. **No rounding** in services: `100 * 0.45359237` is `45.359237000000004`, and `numeric(12,6)` stores `45.359237`.
 - e2e: `--runInBand`, one Testcontainers Postgres for all suites, `TestHelper` (`initialize()`, `getService()`, `post(url)`, `close()`), `DatabaseTestHelper.truncateAll()` in `beforeEach`. Exercise metadata is **not** seeded in e2e: suites insert their own catalog rows (see `exercise.e2e-spec.ts`).
 
-### Request limits (env-driven `@ArrayMaxSize`)
+### Request limits (fixed constants)
 
-The limits come from env (epics, architecture) and must map to `413` through the existing factory, which keys on the `arrayMaxSize` constraint name. But a plain `@ArrayMaxSize(n)` needs `n` when the DTO class is defined, and that's too early:
-
-- In `start:dev` (`nest start`, no `--env-file`), DTO files load **before** `ConfigModule.forRoot` reads `.env`. An import-time `validate(process.env)` would throw on the missing `DB_PASSWORD`, and reading the two variables directly would silently ignore `.env`.
-- The architecture forbids `process.env` in DTOs.
-
-So read the limits **lazily, at validation time**, through the same validated env class:
+The PRD fixes the values (max 50 entries per request, max 20 sets per entry) and does not ask for them to be configurable, so they are constants in `src/workout/constants/workout.constant.ts`:
 
 ```typescript
-// src/shared/validations/array-max-size-from-env.validator.ts
-import { ARRAY_MAX_SIZE, ValidateBy, ValidationOptions } from 'class-validator';
-import { once } from 'lodash';
-import { validate } from '~shared/validations/environment-variables.validation';
-
-// DTO decorators are defined before ConfigModule loads .env, so read the validated env on first use instead.
-const getEnvironment = once(() => validate(process.env));
-
-export function ArrayMaxSizeFromEnv(
-    key: 'MAX_ENTRIES_PER_REQUEST' | 'MAX_SETS_PER_ENTRY',
-    validationOptions?: ValidationOptions
-): PropertyDecorator {
-    return ValidateBy(
-        {
-            name: ARRAY_MAX_SIZE,
-            validator: {
-                validate: (value: unknown) => Array.isArray(value) && value.length <= getEnvironment()[key],
-                defaultMessage: ({ property }) => `${property} must contain no more than ${getEnvironment()[key]} elements`
-            }
-        },
-        validationOptions
-    );
-}
+// Bulk payload limits from the PRD; exceeding them returns 413 PAYLOAD_TOO_LARGE.
+export const MAX_ENTRIES_PER_REQUEST = 50;
+export const MAX_SETS_PER_ENTRY = 20;
 ```
 
-- Naming the constraint `ARRAY_MAX_SIZE` reuses the factory's `413` mapping with **no factory change**.
-- `ConfigModule.forRoot` writes `.env` values into `process.env`, and the first request comes after bootstrap, so `.env` is honored. `getDataSourceOptions()` already relies on the same thing.
-- It lives in `src/shared/validations/` next to the env validation, which the architecture allows to read `process.env`.
-- Swagger can't show a dynamic `maxItems`. Put the limits in the property `description` ("at most `MAX_ENTRIES_PER_REQUEST` (default 50)").
-- Postgres allows at most 65,535 bind parameters per statement. At the defaults (50 × 20 = 1,000 sets × 4 columns), the one-statement inserts are far below that. Don't add chunking. Mention in Completion Notes that limits above ~16k sets per request would need it.
+- A plain `@ArrayMaxSize(n)` reports the `arrayMaxSize` constraint, which the existing factory already maps to `413` (no factory change).
+- Swagger shows them as `minItems: 1, maxItems: <constant>` on the array properties.
+- Postgres allows at most 65,535 bind parameters per statement. At 50 × 20 = 1,000 sets × 5 columns, the one-statement inserts are far below that. Don't add chunking.
 
 ### Request DTOs
 
@@ -210,7 +175,7 @@ export class CreateWorkoutDto {
 
     @IsArray()
     @ArrayNotEmpty()
-    @ArrayMaxSizeFromEnv('MAX_ENTRIES_PER_REQUEST')
+    @ArrayMaxSize(MAX_ENTRIES_PER_REQUEST)
     @ValidateNested({ each: true })
     @Type(() => CreateWorkoutEntryDto)
     entries!: CreateWorkoutEntryDto[];
@@ -229,7 +194,7 @@ export class CreateWorkoutEntryDto {
 
     @IsArray()
     @ArrayNotEmpty()
-    @ArrayMaxSizeFromEnv('MAX_SETS_PER_ENTRY')
+    @ArrayMaxSize(MAX_SETS_PER_ENTRY)
     @ValidateNested({ each: true })
     @Type(() => CreateWorkoutSetDto)
     sets!: CreateWorkoutSetDto[];
@@ -572,7 +537,7 @@ Cases (assert on the rows passed to `insertMany`):
 - **Timestamp:** `date: '2026-11-25T01:00:00+07:00', timezone: 'America/Los_Angeles'` → response `date '2026-11-24'`, DB `performedAt` = `2026-11-24T18:00:00.000Z`.
 - **Validation (one request, several bad fields):** assert `400 VALIDATION_ERROR` and the exact detail `field`s, e.g. `entries[0].sets[0].reps` (0), `entries[0].sets[1].weight` (−1), `entries[1].exerciseName` (`'  '`), `entries[1].sets` (`[]`). Separate small cases: `entries: []`; a missing resolved date (`date`); `date: null`; `2026-02-30`; `2026-11-25T01:00:00` (no offset); `timezone: 'Mars/Base'`; non-UUID `userId`; a missing `unit` → `VALIDATION_ERROR` (the decorator-order guard); an unknown property → `VALIDATION_ERROR`.
 - **Unsupported unit:** only `entries[1].sets[0].unit = 'stn'` → `400 UNSUPPORTED_UNIT`, detail field `entries[1].sets[0].unit`, issue contains `Supported: kg, lb`. `'stn'` plus `reps: 0` → top-level `VALIDATION_ERROR`.
-- **413:** 4 entries (e2e limit 3) → `413 PAYLOAD_TOO_LARGE`; one entry with 4 sets → `413`.
+- **413:** `MAX_ENTRIES_PER_REQUEST + 1` entries → `413 PAYLOAD_TOO_LARGE`; one entry with `MAX_SETS_PER_ENTRY + 1` sets → `413`.
 - **Nothing persisted on rejection:** after the 400/413 cases, `workout_entry` and `workout_set` counts are 0.
 - **Atomicity (AC 13):** `jest.spyOn(WorkoutSetRepository.prototype, 'insertMany').mockRejectedValueOnce(new Error('forced'))`, then POST a valid body → `500 INTERNAL_ERROR`, and `workout_entry` count is **0** (the entries were inserted, then rolled back). A prototype spy also applies to the `withRepository`-rebuilt instance. Restore the spy after the test.
 
@@ -611,7 +576,7 @@ Not tested automatically: the Swagger document (checked manually in T8), and 50 
 ### Project Structure Notes
 
 - Paths match the architecture tree (`src/workout/**`, `src/shared/http/dto/user-param.dto.ts`, `src/shared/transformers/numeric-column.transformer.ts`).
-- **Variance:** env-driven array limits use a lazy `@ArrayMaxSizeFromEnv()` in `src/shared/validations/` instead of `@ArrayMaxSize(n)` (see *Request limits*).
+- **Variance:** the request limits are fixed constants, not env variables (see *Request limits*); the architecture and epics docs were updated to match.
 - **Variance:** `IDX_workout_entry_userId_workoutDate_id` is ascending (TypeORM can't express `DESC`). A backward index scan serves the `DESC` order.
 - **Variance:** extra files not in the tree: `create-workout-response.dto.ts`, `workout-exercise-response.dto.ts` (Swagger needs classes), `workout-entry-with-exercise.type.ts`, `workout.constant.ts`. No `workout-test.helper.ts` (fixtures stay inline until 3.1 needs shared builders).
 - **Variance:** `WorkoutModule` has no `exports` until 4.1.
@@ -652,22 +617,19 @@ Claude Opus 5.5 (claude-opus-5-5)
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
-- Implemented `POST /api/v1/users/:userId/workouts` exactly as specified in Dev Notes: env-driven limits via lazy `@ArrayMaxSizeFromEnv` (reuses the factory's `arrayMaxSize` → 413 mapping, no factory change), `NumericColumnTransformer`, `UserParamDto`, both entities, generated migration, `insertMany` repositories, `WorkoutService.logWorkout` (one transaction, `withRepository`-bound repos only, private `Intl` date rule, metadata resolved after commit), DTOs, mapper (rounding only there), controller and `WorkoutModule` (no exports).
+- Implemented `POST /api/v1/users/:userId/workouts` exactly as specified in Dev Notes: request limits as `@ArrayMaxSize` over fixed constants (reuses the factory's `arrayMaxSize` → 413 mapping, no factory change), `NumericColumnTransformer`, `UserParamDto`, both entities, generated migration, `insertMany` repositories, `WorkoutService.logWorkout` (one transaction, `withRepository`-bound repos only, private `Intl` date rule, metadata resolved after commit), DTOs, mapper (rounding only there), controller and `WorkoutModule` (no exports).
 - Migrations split per table at the author's request: `1796148513609-create-workout-entry-table.ts` (table + its two indexes), then `1796148521215-create-workout-set-table.ts` (table, `IDX_workout_set_entryId`, `FK_workout_set_entryId`). Both generated, not hand-written: the entry migration was generated with `WorkoutSetEntity` and the `sets` relation temporarily hidden, then the set migration after restoring them. Every PK/FK/IDX name is explicit (no hashes). Post-generation edits applied (no `name`, `schema` constant, one clause per line). Drift check after `migration:run`: "No changes in database schema were found".
 - `entry.date ?? params.date` is cast `as string` (DTO guarantees one is set); no `DomainException` in the service.
 - Rows are built with `this.workout…Repository.create(...)` outside the bound repos: `create` only instantiates the entity and does not write, so all writes still go through the transaction-bound instances.
 - Tests: `workout.service.spec.ts` (6 cases: midnight boundaries with and without timezone, forward crossing, calendar date, entry override, lb conversion and key normalization); `create-workout.e2e-spec.ts` (happy path + DB check, timestamp/timezone, multi-field 400, 9 single-field 400 cases including the missing-unit decorator-order guard, UNSUPPORTED_UNIT alone and mixed, two 413 cases, zero rows after every rejection, forced set-insert failure rollback); `workout-concurrency.e2e-spec.ts` (10 parallel requests → 10 entries, 30 distinct sets, identical (reps, weight) multiset).
 - Verification: `npm run build`, `lint`, `typecheck` clean; `npm test` 31 unit + 22 e2e passing; `'kg'|'lb'` literal grep outside tests prints nothing; Swagger shows request/response schemas, unit enum `kg, lb` from the registry, and 400/413 `ErrorResponseDto`; manual curl (`nest start` on PORT=3001, since the Docker API holds 3000) returned 201 with `date 2026-11-24`, `weightKg 45.36`, `volumeKg 226.8`.
-- Bind-parameter note: one INSERT per table per request. At the defaults (50 × 20 = 1,000 sets × 5 columns) this is far below Postgres's 65,535 limit; limits above ~13k sets per request would need chunking.
-- Variances (as planned in Dev Notes): ascending `IDX_workout_entry_userId_workoutDate_id`; lazy env-read array limit validator; extra response DTO/type/constant files; `WorkoutModule` exports nothing until 4.1.
-- Defaults taken for the author's open questions: request `date` optional when every entry has its own; `reps ≤ 1000`, `weight ≤ 10000` (≤ 3 dp); lazy env-read validator.
+- Bind-parameter note: one INSERT per table per request. At 50 × 20 = 1,000 sets × 5 columns this is far below Postgres's 65,535 limit; limits above ~13k sets per request would need chunking.
+- Variances: ascending `IDX_workout_entry_userId_workoutDate_id`; fixed-constant request limits (no env variables); extra response DTO/type/constant files; `WorkoutModule` exports nothing until 4.1.
+- Defaults taken for the author's open questions: request `date` optional when every entry has its own; `reps ≤ 1000`, `weight ≤ 10000` (≤ 3 dp).
+- Request limits changed to fixed constants at the author's request (option 2): the PRD fixes 50/20 and does not require configurability. Removed `ArrayMaxSizeFromEnv`, the two env variables (env class, `.env.example`, `docker-compose.yml`, e2e setup); e2e `BODY_LIMIT` raised to `8kb` for the 51-entry case. Architecture (validation, configuration, anti-patterns, e2e setup comment) and epics (config vars, Story 2.2 AC) updated. Swagger shows `maxItems` 50/20.
 
 ### File List
-- `.env.example`
-- `docker-compose.yml`
 - `src/app.module.ts`
-- `src/shared/validations/environment-variables.validation.ts`
-- `src/shared/validations/array-max-size-from-env.validator.ts` (new)
 - `src/shared/tests/e2e-env.setup.ts`
 - `src/shared/transformers/numeric-column.transformer.ts` (new)
 - `src/shared/http/dto/user-param.dto.ts` (new)
@@ -695,8 +657,11 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `src/workout/tests/create-workout.e2e-spec.ts` (new)
 - `src/workout/tests/workout-concurrency.e2e-spec.ts` (new)
 - `_bmad-output/implementation-artifacts/sprint-status.yaml`
+- `_bmad-output/planning-artifacts/architecture.md`
+- `_bmad-output/planning-artifacts/epics.md`
 
 ## Change Log
 
 - 2026-12-02: Implemented Story 2.2: atomic `POST /users/:userId/workouts` with env-driven request limits, workout entry/set tables and migration, timezone-aware date rule, unit tests and e2e (validation, 413, rollback, concurrency). Status → review.
 - 2026-12-02: Split the workout migration into `create-workout-entry-table` and `create-workout-set-table` (both regenerated; drift check clean).
+- 2026-12-02: Request limits changed from env variables to fixed constants (`@ArrayMaxSize`); removed `ArrayMaxSizeFromEnv` and the two env variables; e2e `BODY_LIMIT` 8kb; architecture/epics updated.
