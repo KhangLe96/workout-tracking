@@ -2,7 +2,7 @@
 
 ## Tools
 
-I used **Claude Code** (Claude Opus 5.5) with the **BMad workflow**, a set of ready-made agent instructions that goes
+I used **Claude Code** (Claude Opus 5.5) with the **BMad workflow** (https://github.com/bmad-code-org/BMAD-METHOD), a set of ready-made agent instructions that goes
 from product plan to code.
 
 | Purpose       | How AI was used                                  |
