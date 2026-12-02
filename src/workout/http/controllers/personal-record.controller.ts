@@ -1,9 +1,9 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { PersonalRecordQueryDto } from '~personal-record/http/dto/personal-record-query.dto';
-import { PersonalRecordResponseDto } from '~personal-record/http/dto/personal-record-response.dto';
-import { PersonalRecordResponseMapper } from '~personal-record/http/mappers/personal-record-response.mapper';
-import { PersonalRecordService } from '~personal-record/services/personal-record.service';
+import { PersonalRecordQueryDto } from '~workout/http/dto/personal-record-query.dto';
+import { PersonalRecordResponseDto } from '~workout/http/dto/personal-record-response.dto';
+import { PersonalRecordResponseMapper } from '~workout/http/mappers/personal-record-response.mapper';
+import { PersonalRecordService } from '~workout/services/personal-record.service';
 import { ErrorResponseDto } from '~shared/http/dto/error-response.dto';
 import { UserParamDto } from '~shared/http/dto/user-param.dto';
 

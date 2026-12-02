@@ -8,7 +8,6 @@ import { typeOrmConfig } from '~shared/config/typeorm.config';
 import { AllExceptionsFilter } from '~shared/filters/all-exceptions.filter';
 import { HealthModule } from '~health/health.module';
 import { ExerciseModule } from '~exercise/exercise.module';
-import { PersonalRecordModule } from '~personal-record/personal-record.module';
 import { WorkoutModule } from '~workout/workout.module';
 
 @Module({
@@ -18,8 +17,7 @@ import { WorkoutModule } from '~workout/workout.module';
         typeOrmConfig,
         HealthModule,
         ExerciseModule,
-        WorkoutModule,
-        PersonalRecordModule
+        WorkoutModule
     ],
     providers: [
         {

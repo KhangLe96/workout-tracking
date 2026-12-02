@@ -71,7 +71,7 @@ so that the whole session is stored correctly on my local workout day, or reject
 ### Scope boundaries (read first)
 
 - **Only `POST`.** No `GET` history, ~~no `HistoryCursorService`, no `CURSOR_SECRET`,~~ *(no longer exist: 3.1 uses page numbers)* no `findByEntryIds`, no `displayWeight`/`displayUnit` (all Story 3.1). No PR code (4.1).
-- **`WorkoutModule` exports nothing yet.** The architecture's `exports: [WorkoutSetRepository]` arrives with 4.1, which is its only consumer (CLAUDE.md: nothing speculative).
+- **`WorkoutModule` exports nothing yet.** The architecture's `exports: [WorkoutSetRepository]` arrives with 4.1, which is its only consumer (CLAUDE.md: nothing speculative). *(Changed in the 4-1 review: personal records live in `WorkoutModule`, so it still exports nothing.)*
 - **The mapper does not inject `UnitConversionService` yet.** POST returns sets in their original unit only. 3.1 adds display conversion.
 - **No service logging.** The request log line already records the call. The architecture reserves `info` for the request log.
 - **Tests stay tight** (the author pruned tests in 1-1 and 2-1). Write only the specs in *Testing*.

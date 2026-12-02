@@ -193,7 +193,7 @@ NFR28: The full test suite runs with a single command and is deterministic (no r
 - History: filters `exercise` (normalized then LIKE-escaped, `ILIKE '%…%'`), `from`/`to` inclusive, `muscleGroup` (lowercased/trimmed; unknown → empty result), `unit`, `page` (1-based, default 1, max 100,000), `limit` (default 20, max 100). OFFSET pagination ordered by `(workoutDate DESC, id DESC)` with `OFFSET (page − 1) × limit`, plus a `COUNT` query for `total`; `totalPages = ceil(total / limit)`, `hasMore = page < totalPages`. Pages can shift if entries are written while a client pages (documented trade-off).
 - PRs: one SQL query per range in `WorkoutSetRepository.findPersonalRecordRows`, top row per metric ordered by metric DESC, `workoutDate` ASC, `id` ASC; Epley = `weightKg * (1 + reps / 30.0)`. Comparison shape `{ range: { from, to }, records, delta }`; `delta[metric] = { absolute, percentage }` in response unit, 2 dp; `percentage` null when compare value is null or 0; `absolute` null when either side null; `comparison` absent without compare params; `compareFrom`/`compareTo` must come together (`VALIDATION_ERROR`); `from > to` → `INVALID_DATE_RANGE` via class-level validators.
 - Response shapes: `POST` → `201 { data: Entry[] }`; history → `{ data, pagination: { page, limit, total, totalPages, hasMore } }` (no `meta`); PRs → `{ data: { current, comparison? }, meta: { unit, message? } }`. Nullable fields always present as `null`; dates `YYYY-MM-DD`; instants ISO-8601 UTC; weights rounded to 2 dp only in response mappers.
-- Layering: controllers (routing, Swagger, DTO binding, mapper) → services (business rules, kg only, transactions; no SQL/QueryBuilder/`process.env`) → repositories (extend `Repository<Entity>` with the native constructor, registered via `provideRepository(...)`, own entity only, QueryBuilder only here, never inject other repositories). `WorkoutModule` exports only `WorkoutSetRepository`; module graph acyclic.
+- Layering: controllers (routing, Swagger, DTO binding, mapper) → services (business rules, kg only, transactions; no SQL/QueryBuilder/`process.env`) → repositories (extend `Repository<Entity>` with the native constructor, registered via `provideRepository(...)`, own entity only, QueryBuilder only here, never inject other repositories). `WorkoutModule` exports nothing and also holds personal records; module graph acyclic.
 - Module build order: platform → Docker/DB/test harness/CI → units → exercise metadata → workout logging → history → personal records → perf seed + benchmark + concurrency test + README/AI_WORKFLOW.md.
 
 **Scripts & deliverables**
@@ -608,7 +608,7 @@ So that I have objective evidence of whether the program is working.
 **When** the user has entries for the exercise
 **Then** the response is `200 { data: { current: { range: { from, to }, records }, comparison? }, meta: { unit, message? } }`, where `records` has `maxWeight`, `maxVolume` and `bestEstimated1RM`, each `{ value, unit, reps, weight, date, entryId }` or `null` (FR19, FR23)
 **And** `exercise` is matched exactly after `normalizeExerciseName()` against `exerciseName`, so `" Bench PRESS "` finds "Bench Press"; a missing `exercise` returns `400 VALIDATION_ERROR`
-**And** `PersonalRecordModule` imports `WorkoutModule` (for the exported `WorkoutSetRepository`) and `UnitModule`, with no circular imports
+**And** the feature lives in `WorkoutModule`, as its own controller, service and mapper, with no circular imports
 
 *Calculation*
 

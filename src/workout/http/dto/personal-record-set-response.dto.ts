@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { PersonalRecordValueResponseDto } from '~personal-record/http/dto/personal-record-value-response.dto';
+import { PersonalRecordValueResponseDto } from '~workout/http/dto/personal-record-value-response.dto';
 
 export class PersonalRecordSetResponseDto {
     @ApiProperty({ type: PersonalRecordValueResponseDto, nullable: true, description: 'Heaviest set' })

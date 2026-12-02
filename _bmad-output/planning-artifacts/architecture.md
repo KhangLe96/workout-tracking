@@ -49,7 +49,7 @@ _This document builds collaboratively through step-by-step discovery. Sections a
 
 - Primary domain: API backend (REST, headless)
 - Complexity level: **medium** — low domain complexity, no compliance, no multi-tenancy, no real-time; complexity comes from correct aggregation, unit normalization, timezone semantics, concurrency and 50k+/user query performance.
-- Estimated architectural components: ~8 — workout module (logging + history), personal-records module, units module (registry/conversion), exercise-metadata module, persistence (entities, repositories, migrations), shared module (error envelope/filter, request-ID + logging, validation, config, database wiring), health/bootstrap, tooling (seed, benchmark, Docker).
+- Estimated architectural components: ~8 — workout module (logging, history, personal records), units module (registry/conversion), exercise-metadata module, persistence (entities, repositories, migrations), shared module (error envelope/filter, request-ID + logging, validation, config, database wiring), health/bootstrap, tooling (seed, benchmark, Docker).
 
 ### Technical Constraints & Dependencies
 
@@ -193,8 +193,8 @@ Trade-off accepted: these versions get no further patches (Nest 10.0.0 dates fro
 | Muscle groups | `muscle_group (id uuid, code varchar UQ)`; `exercise_muscle_group (exerciseId, muscleGroupId)` many-to-many with FKs to both (`ON DELETE CASCADE` from `exercise`; none from `muscle_group`, so a mapped group cannot be deleted) | FR33; data, not code. Unique codes give the history `muscleGroup` filter and a future admin API one row per code. |
 | Dates | `workoutDate date` (user's local day) is the filter/PR key; `performedAt timestamptz` (UTC) when a timestamp is supplied; `timezone varchar` nullable; `createdAt timestamptz` | FR41–FR43. `YYYY-MM-DD` stored as-is; timestamp+offset → local date in `timezone` if given, else in the supplied offset. Native `Intl` for IANA validation/conversion — no date library. |
 | Concurrency | Insert-only writes; one transaction per bulk request; metadata never mutated on write; PRs computed on read | No contention or locks needed; satisfies FR5/FR9/NFR9/NFR10 by construction. Verified by a ≥10-parallel-request e2e test. |
-| PR computation | One SQL query per range over `workout_entry ⋈ workout_set` filtered by `(userId, exerciseName, workoutDate range)`; top row per metric ordered by metric DESC, `workoutDate` ASC, `id` ASC | NFR5 (DB-side), FR25 tie-break (earliest). Epley = `weightKg * (1 + reps / 30.0)`. |
-| Indexes | `workout_entry (userId, workoutDate DESC, id DESC)`; `workout_entry (userId, exerciseName, workoutDate)`; `workout_set (entryId)`; unique `exercise (normalizedName)`; unique `muscle_group (code)` | History order + `OFFSET` walk + filters; PR range scans; join. |
+| PR computation | One SQL query per range over `workout_entry ⋈ workout_set` filtered by `(userId, exerciseName, workoutDate range)`; top row per metric ordered by metric DESC, `workoutDate` ASC, `id` ASC | NFR5 (DB-side), FR25 tie-break (earliest). Epley = `weightKg * (1 + reps / 30.0)`, computed as `weightKg * (30 + reps) / 30.0` and ranked by `weightKg * (30 + reps)`, so rounding can't break ties. |
+| Indexes | `workout_entry (userId, workoutDate, id)` (scanned backwards for newest first); `workout_entry (userId, exerciseName, workoutDate)`; `workout_set (entryId)`; unique `exercise (normalizedName)`; unique `muscle_group (code)` | History order + `OFFSET` walk + filters; PR range scans; join. |
 | Partial-name filter | `exerciseName ILIKE '%' \|\| escaped \|\| '%'` within the user's index range | Worst case scans one user's rows; validated by benchmark. `pg_trgm` deferred. |
 | Pagination | `page` (1-based, default 1, max `MAX_HISTORY_PAGE` 100,000) + `limit` (default 20, max 100); `ORDER BY workoutDate DESC, id DESC OFFSET (page − 1) × limit LIMIT limit` plus a `COUNT` for `total` (`getManyAndCount`) | Numbered pages and a total (FR16); stateless (NFR8); out-of-range `page`/`limit` → `400 VALIDATION_ERROR` (FR38). Deep pages walk the skipped index rows; measured within NFR1 at 50k entries (*Validation Issues Addressed* 10). Pages can shift if entries are written while a client pages. |
 | Migrations | Generated with TypeORM CLI from entities (CLAUDE.md post-generation edits) into the owning module (`src/<feature>/migrations/`); the shared DataSource options load them by glob (`**/migrations/*.{ts,js}`, entities by `**/*.entity.{ts,js}`) with `migrationsRun: true` — no registration step. File names are kebab-case (`<ts>-create-exercise-and-muscle-group-tables.ts`, from `npm run migration:generate -- src/<feature>/migrations/<kebab-name>`); the class stays PascalCase | Applied automatically on app/seed start (NFR13); no separate Docker migration step. |
@@ -226,7 +226,7 @@ Trade-off accepted: these versions get no further patches (Nest 10.0.0 dates fro
 | Error codes | `ErrorCodeEnum`: `VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`. |
 | Error flow | Services throw `DomainException(code, message, details?)`; one global `AllExceptionsFilter` maps domain errors, `HttpException`s (incl. throttler/CORS/404) and unknown errors to the envelope `{ error: { code, message, details[], requestId } }`. |
 | Validation | Global `ValidationPipe({ whitelist, forbidNonWhitelisted, transform })` with an `exceptionFactory` that flattens nested errors into field paths (`entries[1].sets[0].unit`), each detail `{ field, issue, code }`. Top-level code is `UNSUPPORTED_UNIT` only when every detail is an unsupported unit, `INVALID_DATE_RANGE` only when every detail is a date-range error (`from > to` via `IsOnOrBefore`, or an impossible date); otherwise `VALIDATION_ERROR`. `ArrayMaxSize` breaches (entries > `MAX_ENTRIES_PER_REQUEST`, sets > `MAX_SETS_PER_ENTRY`, fixed constants 50 and 20 in `src/workout/constants/workout.constant.ts`) → `413 PAYLOAD_TOO_LARGE`. |
-| Cross-field checks | Class-level validator on query DTOs: `from > to` or unparseable range dates → `INVALID_DATE_RANGE`. |
+| Cross-field checks | Property validators on query DTOs: `IsOnOrBefore` for `from > to`, plus date checks for unparseable range dates → `INVALID_DATE_RANGE`. |
 | Unit registry | Code constant (unit code → factor to kg, 1 lb = 0.45359237 kg), injected via `UnitConversionService`; drives `@IsSupportedUnit()`, conversion, Swagger enums and error messages. |
 | API docs | `@nestjs/swagger` 7.3.0 decorators on DTO + response classes; shared error-envelope schema; served at `/api/docs`. |
 
@@ -245,7 +245,7 @@ Not applicable (headless API).
 | Request ID | `requestLoggerMiddleware` (first Express middleware): incoming `x-request-id` (reused only if ≤ 128 chars) or `randomUUID()`, stored in `res.locals.requestId`, echoed in the `x-request-id` response header, logged in the request line and used by the error filter (NFR24). |
 | Bootstrap order | One `configureApp(app)` in `src/shared/config/app-setup.config.ts`, shared by `main.ts` and `TestHelper`. App created with `{ bufferLogs: true, bodyParser: false }`. Order: `useLogger(winston)` → `requestLoggerMiddleware` → helmet → compression → `useBodyParser('json', { limit: BODY_LIMIT })` → CORS → global `ValidationPipe` → `api/v1` prefix → Swagger → shutdown hooks. The request-ID middleware runs first so body-parser (400/413) and CORS (403) rejections carry the ID and get a log line. |
 | Graceful shutdown | `app.enableShutdownHooks()`; Docker `stop_grace_period` (NFR14). |
-| Testing infra | Jest 29.7 + ts-jest 29.1 + Supertest 6.3 (be-test pins); e2e via `@testcontainers/postgresql` 12.2.2 (Jest global setup starts `postgres:18-alpine`, app init applies migrations; tables truncated between suites, so suites that need exercise metadata insert their own fixture rows); throttler limit raised in the harness except for its dedicated test. `npm test` runs unit + e2e (FR52, NFR28). |
+| Testing infra | Jest 29.7 + ts-jest 29.1 + Supertest 6.3 (be-test pins); e2e via `@testcontainers/postgresql` 12.2.2 (Jest global setup starts `postgres:18-alpine`, app init applies migrations; tables truncated by each suite, so suites that need exercise metadata insert their own fixture rows); throttler limit raised in the harness. `npm test` runs unit + e2e (FR52, NFR28). |
 | CI | GitHub Actions on push/PR: `npm ci` → lint → type-check → unit → e2e (Testcontainers on the runner's Docker). |
 | Benchmark | `scripts/benchmark.ts`: dependency-free; N requests per scenario via `fetch`; p50/p95 from `performance.now()`; prints a Markdown table for the README (NFR6). |
 | Scaling | Stateless API (no pagination state) → horizontal scaling without code changes (documented only). |
@@ -305,7 +305,7 @@ CLAUDE.md rules (types/interfaces, lodash, `.reduce`/`.map`, params objects > 4 
 - Feature modules (`be-test` layout): `src/<feature>/{<feature>.module.ts, http/controllers, http/dto, http/mappers, services, repositories, entities, migrations, types, enums, constants, helpers, data, tests}` — create only the folders a feature uses.
 - Shared code: `src/shared/` — `config/` (env validation, logger/throttler/CORS/Swagger config), `database/` (shared data-source options, CLI data source), filters, exceptions, enums, helpers, transformers, tests harness. Migrations live in each feature module (`src/<feature>/migrations/`), discovered by glob.
 - Type files live only in the module-level `types/` folder (`src/<feature>/types/`, `src/shared/types/`) — never nested in sub-folders such as `config/types/` or `http/types/`. Same for `enums/`.
-- Tests live in `src/<feature>/tests/` (not co-located): unit `*.spec.ts`, e2e `*.e2e-spec.ts`, mocks in `tests/mocks/`, per-feature `<feature>-test.helper.ts` used via `TestHelper.getTestHelperModule`.
+- Tests live in `src/<feature>/tests/` (not co-located): unit `*.spec.ts`, e2e `*.e2e-spec.ts`. Shared helpers such as `DatabaseTestHelper` are used via `TestHelper.getTestHelperModule`.
 - Scripts (`seed-exercises.ts`, `seed-perf.ts`, `benchmark.ts`) in `src/scripts/` so they compile into `dist/scripts/`. A top-level `scripts/` folder would change the build output to `dist/src/…`, and the runtime image has no `ts-node`.
 - Script-only code lives with the scripts — `src/scripts/types/`, `src/scripts/data/` (JSON imported directly with a relative path) — so deleting a script removes it completely. Seeding logic never lives in feature services or repositories.
 
@@ -324,7 +324,10 @@ CLAUDE.md rules (types/interfaces, lodash, `.reduce`/`.map`, params objects > 4 
 providers: [
     provideRepository(WorkoutEntryRepository, WorkoutEntryEntity),
     provideRepository(WorkoutSetRepository, WorkoutSetEntity),
-    WorkoutService
+    WorkoutService,
+    WorkoutEntryResponseMapper,
+    PersonalRecordService,
+    PersonalRecordResponseMapper
 ]
 ```
 
@@ -334,19 +337,25 @@ providers: [
 - One transaction per use case (e.g. one bulk `logWorkout` call); no nested transactions.
 
 ```typescript
-// workout.service.ts
-async logWorkout(params: LogWorkoutParamsType): Promise<WorkoutEntryEntity[]> {
-    const entries = this.buildEntries(params);
-
-    return this.dataSource.transaction(async manager => {
+// workout.service.ts (shortened)
+async logWorkout(params: LogWorkoutParamsType): Promise<WorkoutEntryWithExerciseType[]> {
+    // …resolve exercise metadata; reject unknown names…
+    const entries = await this.dataSource.transaction(async (manager) => {
         const entryRepository = manager.withRepository(this.workoutEntryRepository);
         const setRepository = manager.withRepository(this.workoutSetRepository);
 
-        const savedEntries = await entryRepository.insertMany(entries);
-        const savedSets = await setRepository.insertMany(this.buildSets(savedEntries, params));
-
-        return this.attachSets(savedEntries, savedSets);
+        const savedEntries = await entryRepository.insertMany(
+            params.entries.map((entry) => this.buildEntry(params, entry))
+        );
+        const savedSets = await setRepository.insertMany(
+            savedEntries.flatMap((savedEntry, index) =>
+                params.entries[index].sets.map((set) => this.buildSet(savedEntry.id, set))
+            )
+        );
+        const setsByEntryId = groupBy(savedSets, (set) => set.entryId);
+        return savedEntries.map((savedEntry) => ({ ...savedEntry, sets: setsByEntryId[savedEntry.id] }));
     });
+    // …attach each entry's exercise metadata…
 }
 ```
 
@@ -398,7 +407,7 @@ async logWorkout(params: LogWorkoutParamsType): Promise<WorkoutEntryEntity[]> {
 
 **Validation Timing:**
 - Shape/format/range at the DTO boundary (class-validator, `@Type()` for nested arrays, `@ValidateNested({ each: true })`).
-- Cross-field rules (`from ≤ to`, compare range pairs) via class-level validators on the query DTOs.
+- Cross-field rules (`from ≤ to`, compare range pairs) via property validators (`IsOnOrBefore`, `ValidateIf`) on the query DTOs.
 - Business invariants (none beyond the above in v1) in services.
 
 **Loading State Patterns:** N/A (no UI).
@@ -437,21 +446,22 @@ workoutDate: string; // 'YYYY-MM-DD', never Date
 
 ```typescript
 // personal-record.service.ts
-if (isEmpty(records)) {
-    return { current: null, isEmpty: true };
+if (isNil(current) || isNil(compare)) {
+    return { absoluteKg: null, percentage: null };
 }
-throw new DomainException(ErrorCodeEnum.INVALID_DATE_RANGE, "'from' must be on or before 'to'.", [
-    { field: 'from', issue: 'After to', code: ErrorCodeEnum.INVALID_DATE_RANGE }
-]);
+if (compare === 0) {
+    return { absoluteKg: current, percentage: null };
+}
+return { absoluteKg: current - compare, percentage: ((current - compare) / compare) * 100 };
 ```
 
 ```typescript
 // workout.controller.ts
 @Post()
 @HttpCode(HttpStatus.CREATED)
-async create(@Param() { userId }: UserParamDto, @Body() dto: CreateWorkoutDto) {
+async create(@Param() { userId }: UserParamDto, @Body() dto: CreateWorkoutDto): Promise<CreateWorkoutResponseDto> {
     const entries = await this.workoutService.logWorkout({ userId, ...dto });
-    return { data: entries.map(entry => this.responseMapper.toResponse(entry)) };
+    return { data: entries.map((entry) => this.workoutEntryResponseMapper.toResponse(entry)) };
 }
 ```
 
@@ -473,11 +483,11 @@ async create(@Param() { userId }: UserParamDto, @Body() dto: CreateWorkoutDto) {
 
 ```
 workout-logging/
-├── README.md                          # architecture (Mermaid diagram), setup, API, schema, timezone strategy, trade-offs, benchmark table
+├── README.md                          # (Story 5.2, not built yet) architecture (Mermaid diagram), setup, API, schema, timezone strategy, trade-offs, benchmark table
 ├── AI_WORKFLOW.md                     # tools, corrections, rejections, prompting strategy
 ├── CLAUDE.md
 ├── package.json                       # scripts: build, start, start:dev, start:prod, lint, typecheck, test, test:unit, test:e2e,
-│                                      #          migration:generate, migration:run, seed:exercises, seed:perf, benchmark
+│                                      #          migration:generate, migration:run, seed:exercises; seed:perf and benchmark (Story 5.1, not built yet)
 ├── package-lock.json
 ├── nest-cli.json                      # keeps be-test's **/*.json asset rule
 ├── tsconfig.json                      # strict, ~* → src/*
@@ -496,7 +506,7 @@ workout-logging/
 │       └── ci.yml                     # npm ci → lint → typecheck → test:unit → test:e2e
 └── src/
     ├── main.ts                        # NestFactory.create({ bufferLogs, bodyParser: false }) → configureApp(app) → listen(PORT)
-    ├── app.module.ts                  # ConfigModule, LoggerModule, TypeOrmModule, ThrottlerModule (+APP_GUARD), feature modules, APP_FILTER
+    ├── app.module.ts                  # ConfigModule, TypeOrmModule, ThrottlerModule (+APP_GUARD), feature modules, APP_FILTER
     │
     ├── shared/
     │   ├── config/
@@ -504,13 +514,16 @@ workout-logging/
     │   │   │                                        #   ValidationPipe, prefix api/v1 (exclude health), Swagger, shutdown hooks
     │   │   ├── logger.config.ts                     # be-test winston config (JSON console) + requestLoggerMiddleware, resolveRequestId, extractUserId
     │   │   ├── throttler.config.ts                  # ThrottlerModule.forRootAsync from ConfigService
+    │   │   ├── typeorm.config.ts                    # TypeOrmModule.forRootAsync; creates the schema before connecting
     │   │   ├── cors.config.ts                       # origin callback using WHITELIST_DOMAINS → 403 DomainException
     │   │   └── swagger.config.ts                    # DocumentBuilder + error envelope schema
     │   ├── database/
     │   │   ├── data-source-options.ts               # env, schema, entities '**/*.entity.{ts,js}', migrations '**/migrations/*.{ts,js}', migrationsRun: true
     │   │   └── data-source.ts                       # DataSource for the TypeORM CLI
     │   ├── enums/
-    │   │   └── error-code.enum.ts                   # ErrorCodeEnum
+    │   │   ├── error-code.enum.ts                   # ErrorCodeEnum
+    │   │   ├── log-level.enum.ts                    # LogLevelEnum
+    │   │   └── node-environment.enum.ts             # NodeEnvironmentEnum
     │   ├── exceptions/
     │   │   └── domain.exception.ts                  # DomainException(code, message, details?)
     │   ├── filters/
@@ -537,13 +550,10 @@ workout-logging/
     │   └── tests/
     │       ├── test.helper.ts                       # TestHelper (ported; calls configureApp; overrideBuilder + extra controllers)
     │       ├── e2e-env.setup.ts                     # Jest setupFiles: test env vars (silent logs, high throttle limit, 8kb body)
-    │       ├── mocks/
-    │       │   └── error-probe.controller.ts        # test-only routes for 500 / 429 / 400
-    │       ├── database-test.helper.ts              # truncate tables between suites
+    │       ├── database-test.helper.ts              # truncateAll(), called by each suite
     │       ├── global-setup.ts                      # start PostgreSqlContainer, export DB_* env
     │       ├── global-teardown.ts                   # stop container
-    │       ├── error-envelope.e2e-spec.ts           # 404, 413 body limit, 429 throttle, 403 CORS, 500 hygiene, x-request-id, migrations applied
-    │       └── all-exceptions.filter.spec.ts
+    │       └── array.helper.spec.ts
     │
     ├── health/
     │   ├── health.module.ts                         # TerminusModule
@@ -556,7 +566,7 @@ workout-logging/
     ├── unit/
     │   ├── unit.module.ts                           # exports UnitConversionService
     │   ├── constants/
-    │   │   └── unit-registry.constant.ts            # UNIT_REGISTRY { kg: 1, lb: 0.45359237 }, SUPPORTED_UNIT_CODES
+    │   │   └── unit-registry.constant.ts            # UNIT_REGISTRY { kg: 1, lb: 0.45359237 }, BASE_UNIT_CODE, SUPPORTED_UNIT_CODES
     │   ├── services/
     │   │   └── unit-conversion.service.ts           # toKg, fromKg, isSupported, supportedCodes
     │   ├── validators/
@@ -587,72 +597,69 @@ workout-logging/
     │       └── exercise.e2e-spec.ts                 # migration applied on boot; resolveMetadata
     │
     ├── workout/
-    │   ├── workout.module.ts                        # imports Unit, Exercise; exports WorkoutSetRepository
+    │   ├── workout.module.ts                        # imports Unit, Exercise; exports nothing
     │   ├── http/
     │   │   ├── controllers/
-    │   │   │   └── workout.controller.ts            # POST/GET /users/:userId/workouts
+    │   │   │   ├── workout.controller.ts            # POST/GET /users/:userId/workouts
+    │   │   │   └── personal-record.controller.ts    # GET /users/:userId/personal-records
     │   │   ├── dto/
-    │   │   │   ├── create-workout.dto.ts            # date, timezone? (@IsTimeZone), entries[] (ArrayMaxSize from env)
+    │   │   │   ├── create-workout.dto.ts            # date, timezone? (@IsTimeZone), entries[] (max MAX_ENTRIES_PER_REQUEST)
     │   │   │   ├── create-workout-entry.dto.ts      # exerciseName, date?, sets[]
     │   │   │   ├── create-workout-set.dto.ts        # reps ≥ 1 int, weight ≥ 0, @IsSupportedUnit() unit
     │   │   │   ├── workout-history-query.dto.ts     # exercise?, from?, to?, muscleGroup?, unit?, page?, limit?
+    │   │   │   ├── create-workout-response.dto.ts
     │   │   │   ├── workout-entry-response.dto.ts
+    │   │   │   ├── workout-exercise-response.dto.ts
     │   │   │   ├── workout-set-response.dto.ts
     │   │   │   ├── workout-history-pagination-response.dto.ts # page, limit, total, totalPages, hasMore
-    │   │   │   └── workout-history-response.dto.ts  # data, pagination
+    │   │   │   ├── workout-history-response.dto.ts  # data, pagination
+    │   │   │   ├── personal-record-query.dto.ts     # exercise, unit?, from?, to?, compareFrom?, compareTo?
+    │   │   │   └── personal-record-*response.dto.ts # data, meta and their nested shapes (one class per file)
     │   │   └── mappers/
-    │   │       └── workout-entry-response.mapper.ts # unit conversion + 2-dp rounding
+    │   │       ├── workout-entry-response.mapper.ts # unit conversion + 2-dp rounding
+    │   │       └── personal-record-response.mapper.ts # unit conversion + 2-dp rounding, empty-range message
+    │   ├── constants/
+    │   │   └── workout.constant.ts                  # date patterns, request and page limits
+    │   ├── enums/
+    │   │   └── personal-record-metric.enum.ts       # MAX_WEIGHT, MAX_VOLUME, BEST_ESTIMATED_1RM
     │   ├── entities/
     │   │   ├── workout-entry.entity.ts
     │   │   └── workout-set.entity.ts
     │   ├── migrations/
-    │   │   └── <ts>-create-workout-tables.ts        # generated; schema constant; name property removed
+    │   │   ├── <ts>-create-workout-entry-table.ts   # generated; schema constant; name property removed
+    │   │   └── <ts>-create-workout-set-table.ts     # generated; schema constant; name property removed
     │   ├── repositories/
     │   │   ├── workout-entry.repository.ts          # insertMany, findHistoryPage (filters + OFFSET + count, escapeLike private)
     │   │   └── workout-set.repository.ts            # insertMany, findByEntryIds, findPersonalRecordRows (PR aggregation)
     │   ├── services/
     │   │   ├── workout.service.ts                   # logWorkout (transaction, private date rule, kg normalization), getHistory
+    │   │   └── personal-record.service.ts           # per-range records, comparison deltas (abs + %), empty handling
     │   ├── types/
     │   │   ├── log-workout-params.type.ts
     │   │   ├── history-filter.type.ts
     │   │   ├── get-history-params.type.ts           # service input: filters + page, limit
     │   │   ├── history-page.type.ts                 # { entries, total }
-    │   │   └── personal-record-row.type.ts          # raw aggregation row returned by WorkoutSetRepository
+    │   │   ├── workout-entry-with-exercise.type.ts  # { entry, exercise }
+    │   │   ├── personal-record-filter.type.ts       # userId, exerciseName, from?, to?
+    │   │   ├── personal-record-row.type.ts          # raw aggregation row returned by WorkoutSetRepository
+    │   │   ├── get-personal-records-params.type.ts  # service input
+    │   │   ├── personal-record-set.type.ts          # three metrics for one range
+    │   │   ├── personal-record-range.type.ts
+    │   │   ├── personal-record-delta.type.ts
+    │   │   ├── personal-record-comparison.type.ts
+    │   │   └── personal-record-result.type.ts       # { current, comparison? }
     │   └── tests/
-    │       ├── mocks/
-    │       ├── workout-test.helper.ts               # builders for payloads, seeding entries
     │       ├── workout.service.spec.ts              # date rule (midnight/offset/IANA), normalization
     │       ├── create-workout.e2e-spec.ts           # happy path, atomicity, every validation code, 413 limits
     │       ├── workout-history.e2e-spec.ts          # filters, combos, unit param, page walk, past the end, empty
-    │       └── workout-concurrency.e2e-spec.ts      # ≥10 parallel same user+exercise
-    │
-    ├── personal-record/
-    │   ├── personal-record.module.ts                # imports Workout, Unit
-    │   ├── http/
-    │   │   ├── controllers/
-    │   │   │   └── personal-record.controller.ts    # GET /users/:userId/personal-records
-    │   │   ├── dto/
-    │   │   │   ├── personal-record-query.dto.ts     # exercise, unit?, from?, to?, compareFrom?, compareTo?
-    │   │   │   ├── personal-record-response.dto.ts
-    │   │   │   └── personal-record-comparison-response.dto.ts
-    │   │   └── mappers/
-    │   │       └── personal-record-response.mapper.ts
-    │   ├── services/
-    │   │   └── personal-record.service.ts           # per-range records, comparison deltas (abs + %), empty handling
-    │   ├── enums/
-    │   │   └── personal-record-metric.enum.ts       # MAX_WEIGHT, MAX_VOLUME, BEST_ESTIMATED_1RM
-    │   ├── types/
-    │   │   ├── personal-record.type.ts              # { valueKg, reps, weight, unit, date, entryId }
-    │   │   ├── personal-record-set.type.ts          # three metrics for one range
-    │   │   └── personal-record-comparison.type.ts
-    │   └── tests/
-    │       ├── personal-record.service.spec.ts      # Epley, volume, reps=1, weight=0, ties, mixed units, deltas, empty
-    │       └── personal-record.e2e-spec.ts          # single range, comparison, unit, empty range, INVALID_DATE_RANGE
+    │       ├── workout-concurrency.e2e-spec.ts      # ≥10 parallel same user+exercise
+    │       ├── personal-record.service.spec.ts      # deltas, percentages, mapper conversion and rounding
+    │       └── personal-record.e2e-spec.ts          # formulas, ties, mixed units, ranges, comparison, every error code
     │
     └── scripts/
         ├── seed-exercises.ts                        # seedExercises(): inserts the catalog only into an empty DB; bootstrap() under require.main
-        ├── seed-perf.ts                             # app context → ≥50k entries for one user + background users
-        ├── benchmark.ts                             # fetch-based p50/p95 per scenario → Markdown table
+        ├── seed-perf.ts                             # (Story 5.1, not built yet) app context → ≥50k entries for one user + background users
+        ├── benchmark.ts                             # (Story 5.1, not built yet) fetch-based p50/p95 per scenario → Markdown table
         ├── data/
         │   ├── muscle-groups.json                   # initial muscle-group codes
         │   └── exercises.json                       # initial exercises → muscle-group codes
@@ -671,19 +678,17 @@ workout-logging/
 
 ```
 WorkoutModule ──► UnitModule
-      │       └─► ExerciseModule
-      ▲
-PersonalRecordModule ──► UnitModule
+      └─► ExerciseModule
 HealthModule (Terminus) — independent
 shared/ — imported by everyone; imports no feature module (entities and migrations are discovered by glob)
 ```
 
 - `UnitModule` and `ExerciseModule` depend on nothing feature-level.
-- `WorkoutModule` exports only `WorkoutSetRepository` (for PR aggregation); everything else is private to the module.
+- `WorkoutModule` exports nothing. It also holds personal records, which have no tables of their own and read only workout sets.
 - No circular module imports; no `forwardRef`.
 
 **Service Boundaries:**
-- Services call other modules only through their exported services (`UnitConversionService`, `ExerciseService`) — never through another module's repository, except the explicitly exported `WorkoutSetRepository`.
+- Services call other modules only through their exported services (`UnitConversionService`, `ExerciseService`) — never through another module's repository.
 - Services own transactions (`DataSource.transaction` + `withRepository`); repositories never call each other.
 - Response mappers are the only HTTP-layer components that call `UnitConversionService` for display conversion.
 
@@ -693,7 +698,7 @@ shared/ — imported by everyone; imports no feature module (entities and migrat
 - Cross-module reads happen in SQL joins inside the owning repository (`WorkoutEntryRepository` joins exercise tables for the muscle-group filter by `exerciseName = normalizedName`). `workout_entry.exerciseName` has an FK to `exercise.normalizedName`, the only FK across the two modules' tables.
 - The exercise catalog (`exercise`, `muscle_group`, `exercise_muscle_group`) is owned by the database. The seed only fills an empty catalog. Managing it later through an admin API/UI means adding write methods to `ExerciseService`/`ExerciseRepository`; renaming an exercise must keep its `normalizedName`, because workouts reference it by FK (or an alias table is needed). An exercise that has workouts cannot be deleted.
 - No caching layer; no external data sources.
-- Risk to verify in the Testcontainers story: glob loading of `.ts` entities/migrations under ts-jest. In a CommonJS package TypeORM 0.3 `require`s glob matches, which ts-jest handles; the e2e asserts migrations ran. Fallback: explicit entity/migration lists in the data-source options.
+- Glob loading of `.ts` entities/migrations under ts-jest works: in a CommonJS package TypeORM 0.3 `require`s glob matches, and `health.e2e-spec.ts` asserts that migrations ran. Fallback: explicit entity/migration lists in the data-source options.
 
 ### Requirements to Structure Mapping
 
@@ -701,9 +706,9 @@ shared/ — imported by everyone; imports no feature module (entities and migrat
 |---|---|
 | Workout Logging (FR1–FR9) | `workout/http/dto/create-workout*.dto.ts`, `workout/services/workout.service.ts`, `workout/repositories/*`, `exercise/helpers/exercise-name.helper.ts`; tests: `create-workout.e2e-spec.ts`, `workout-concurrency.e2e-spec.ts` |
 | Workout History (FR10–FR18) | `workout/http/dto/workout-history-query.dto.ts`, `workout.service.ts#getHistory`, `workout-entry.repository.ts#findHistoryPage`, `workout-entry-response.mapper.ts`; tests: `workout-history.e2e-spec.ts` |
-| Personal Records (FR19–FR29) | `personal-record/**`, `workout/repositories/workout-set.repository.ts#findPersonalRecordRows`; tests: `personal-record.service.spec.ts`, `personal-record.e2e-spec.ts` |
+| Personal Records (FR19–FR29) | `workout/**/personal-record*`, `workout/repositories/workout-set.repository.ts#findPersonalRecordRows`; tests: `personal-record.service.spec.ts`, `personal-record.e2e-spec.ts` |
 | Units & Exercise Metadata (FR30–FR33) | `unit/**`, `exercise/**`, `scripts/seed-exercises.ts` + `scripts/data/*.json` |
-| Validation & Error Handling (FR34–FR40) | `shared/validations`, `shared/filters`, `shared/exceptions`, `shared/enums`, `unit/validators`; tests: `shared/tests/error-envelope.e2e-spec.ts` + per-endpoint e2e |
+| Validation & Error Handling (FR34–FR40) | `shared/validations`, `shared/filters`, `shared/exceptions`, `shared/enums`, `unit/validators`; tests: per-endpoint e2e |
 | Time & Dates (FR41–FR43) | `create-workout.dto.ts` (`@IsTimeZone()`, date/timestamp format), private date rule in `workout.service.ts`, `workoutDate`/`performedAt` columns |
 | Operations & DX (FR44–FR49) | `Dockerfile`, `docker-compose.yml`, `shared/config/**`, `shared/database/**`, `<feature>/migrations/**`, `health/**`, `scripts/seed-*.ts` |
 | Submission Deliverables (FR50–FR52) | `README.md`, `AI_WORKFLOW.md`, `package.json#test`, `.github/workflows/ci.yml`, `scripts/benchmark.ts` |
@@ -737,7 +742,7 @@ shared/ — imported by everyone; imports no feature module (entities and migrat
 
 **Configuration Files:** root holds tool configs (`tsconfig*`, `jest*.json`, `.eslintrc.js`, `.prettierrc`, `nest-cli.json`, Docker files, `.env.example`); runtime config code lives in `src/shared/config/`; DB wiring in `src/shared/database/`; migrations in each owning feature module.
 
-**Source Organization:** one Nest module per feature (`unit`, `exercise`, `workout`, `personal-record`, `health`) with the `be-test` sub-layout plus `migrations/` where the module owns tables; cross-cutting code only in `src/shared/`; one type/enum/interface per file in the module-level `types/`/`enums/` folder (CLAUDE.md).
+**Source Organization:** one Nest module per feature (`unit`, `exercise`, `workout`, `health`) with the `be-test` sub-layout plus `migrations/` where the module owns tables; cross-cutting code only in `src/shared/`; one type/enum/interface per file in the module-level `types/`/`enums/` folder (CLAUDE.md).
 
 **Test Organization:** per-feature `tests/` folders; unit `*.spec.ts` (no DB), e2e `*.e2e-spec.ts` (real Postgres via Testcontainers, booted through `TestHelper`); shared harness in `src/shared/tests/`.
 
@@ -767,7 +772,7 @@ shared/ — imported by everyone; imports no feature module (entities and migrat
 
 **Functional Requirements Coverage:** FR1–FR52 all mapped. Notable: FR9 by insert-only design + concurrency e2e; FR16/FR38 by `page`/`limit` with `total` and bounded DTO validation; FR25 by `ORDER BY metric DESC, workoutDate ASC, id ASC`; FR31/FR32 by registry + `exercises.json`; FR41–FR43 by `workoutDate`/`performedAt` + private date rule; FR44 by compose + `migrationsRun`; FR52 by `npm test` (Testcontainers).
 
-**Non-Functional Requirements Coverage:** NFR1–NFR6 by indexes, index-ordered OFFSET pagination (measured), DB-side PR aggregation, seed + benchmark; NFR7–NFR8 by stateless design (throttler caveat below); NFR9–NFR14 by transactions, `numeric` storage, exact factor, migrations on boot, shutdown hooks; NFR15–NFR18 by bound params + LIKE escaping, body limit, error filter, env secrets; NFR19–NFR22 by registry, data-driven mapping, layering, strict TS; NFR23–NFR25 by nest-winston JSON console + request-ID middleware; NFR26–NFR28 by unit + Testcontainers e2e and deterministic harness; NFR29 by the global `ThrottlerGuard` + CORS whitelist with envelope mapping and e2e tests.
+**Non-Functional Requirements Coverage:** NFR1–NFR6 by indexes, index-ordered OFFSET pagination (measured), DB-side PR aggregation, seed + benchmark; NFR7–NFR8 by stateless design (throttler caveat below); NFR9–NFR14 by transactions, `numeric` storage, exact factor, migrations on boot, shutdown hooks; NFR15–NFR18 by bound params + LIKE escaping, body limit, error filter, env secrets; NFR19–NFR22 by registry, data-driven mapping, layering, strict TS; NFR23–NFR25 by nest-winston JSON console + request-ID middleware; NFR26–NFR28 by unit + Testcontainers e2e and deterministic harness; NFR29 by the global `ThrottlerGuard` + CORS whitelist with envelope mapping (no e2e tests since the 1-1 review).
 
 ### Implementation Readiness Validation ✅
 
@@ -796,8 +801,8 @@ shared/ — imported by everyone; imports no feature module (entities and migrat
 ### Validation Issues Addressed
 
 1. **PRD drift:** PRD updated to match — *Rate Limits* and new *CORS* subsections, error-table rows for `403 CORS_ORIGIN_NOT_ALLOWED` and `429 RATE_LIMITED`, and NFR29.
-2. **Filter mapping (non-`DomainException` errors):** Nest forwards Express middleware errors (body-parser, CORS callback) to global filters, so one filter handles all. Nest 10 wraps only body-parser's `SyntaxError` (→ `BadRequestException`); its other rejections (413 `entity.too.large`, 415 `encoding.unsupported` / `charset.unsupported`) reach the filter as `http-errors` objects, whose `status` is trusted only when `expose === true`; an exposed 4xx without its own code maps to `400 VALIDATION_ERROR`. Map by status: `400` (incl. malformed JSON `entity.parse.failed`) → `VALIDATION_ERROR`; `403` from CORS → `CORS_ORIGIN_NOT_ALLOWED`; `404` → `NOT_FOUND`; `413` (`entity.too.large`) → `PAYLOAD_TOO_LARGE`; `429` (`ThrottlerException`) → `RATE_LIMITED`; any other/unknown → `500 INTERNAL_ERROR`. Each mapping is asserted in `shared/tests/error-envelope.e2e-spec.ts`.
-3. **`userId` in logs:** the request-log middleware reads `req.params.userId` when the response finishes; the logging story must assert the field appears in the request log line. Fallback if params are not yet populated: extract with a `/users/([0-9a-f-]{36})/` match on `req.originalUrl`.
+2. **Filter mapping (non-`DomainException` errors):** Nest forwards Express middleware errors (body-parser, CORS callback) to global filters, so one filter handles all. Nest 10 wraps only body-parser's `SyntaxError` (→ `BadRequestException`); its other rejections (413 `entity.too.large`, 415 `encoding.unsupported` / `charset.unsupported`) reach the filter as `http-errors` objects, whose `status` is trusted only when `expose === true`; an exposed 4xx without its own code maps to `400 VALIDATION_ERROR`. Map by status: `400` (incl. malformed JSON `entity.parse.failed`) → `VALIDATION_ERROR`; `403` from CORS → `CORS_ORIGIN_NOT_ALLOWED`; `404` → `NOT_FOUND`; `413` (`entity.too.large`) → `PAYLOAD_TOO_LARGE`; `429` (`ThrottlerException`) → `RATE_LIMITED`; any other/unknown → `500 INTERNAL_ERROR`. No dedicated test covers these mappings: `error-envelope.e2e-spec.ts` was removed in the 1-1 review.
+3. **`userId` in logs:** `extractUserId` reads `req.params.userId` when the response finishes and falls back to matching `/users/<uuid>` in `req.originalUrl`. No test covers it since the 1-1 review.
 4. **PR comparison:** `comparison = { range: { from, to }, records, delta }` where `delta[metric] = { absolute: current − compare, percentage: (current − compare) / compare × 100 }`, both in the response unit, rounded to 2 dp; `percentage` is `null` when the compare value is `null` or `0`; `absolute` is `null` when either side is `null`. When `compareFrom`/`compareTo` are omitted, `comparison` is absent. Both compare params must be supplied together (`VALIDATION_ERROR` otherwise).
 5. **Throttler storage:** in-memory (default) for v1; limits apply per instance. Documented in README; scale-up path is `@nestjs/throttler` Redis storage.
 6. **History inputs:** `exercise` goes through `normalizeExerciseName()` then LIKE-escaping before `ILIKE`; `muscleGroup` is lowercased and trimmed; unknown muscle group → empty result with `total: 0` (not an error).
@@ -841,12 +846,12 @@ shared/ — imported by everyone; imports no feature module (entities and migrat
 
 **Overall Status:** READY FOR IMPLEMENTATION
 
-**Confidence Level:** High — small surface, versions verified against the registry and package source, every FR/NFR mapped; `userId` logging is verified (params or URL fallback, e2e-tested). Glob loading under ts-jest has a test assertion and a fallback.
+**Confidence Level:** High — small surface, versions verified against the registry and package source, every FR/NFR mapped; `userId` logging uses params with a URL fallback (no test since the 1-1 review). Glob loading under ts-jest has a test assertion and a fallback.
 
 **Key Strengths:**
 - Correctness by construction: normalize on write, aggregate in SQL, convert/round only in mappers.
 - Concurrency solved by design (insert-only + per-request transaction), not by locking.
-- Constant-latency pagination and indexed PR queries targeted at the 50k/user benchmark.
+- Indexed history pages and PR queries targeted at the 50k/user benchmark.
 - Extensibility is demonstrable by diff: new unit = registry entry; new mapping = JSON row.
 - Tight consistency rules (CLAUDE.md + patterns) with anti-pattern examples for AI agents.
 

@@ -1,6 +1,6 @@
 # Story 4.1: Personal records with date-range comparison
 
-Status: in-progress
+Status: review
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -16,7 +16,7 @@ so that I have objective evidence of whether the program is working.
 
 1. `GET /api/v1/users/:userId/personal-records` takes `exercise` (required) and `unit`, `from`, `to`, `compareFrom`, `compareTo` (optional). It returns `200 { data: { current: { range: { from, to }, records }, comparison? }, meta: { unit, message? } }`. `records` has `maxWeight`, `maxVolume` and `bestEstimated1RM`, each `{ value, unit, reps, weight, date, entryId }` or `null` (FR19, FR23). A missing range bound is `null`.
 2. `exercise` is matched exactly after `normalizeExerciseName()`, so `" Bench PRESS "` finds "Bench Press". A missing `exercise` returns `400 VALIDATION_ERROR`.
-3. `PersonalRecordModule` imports `WorkoutModule` (for the exported `WorkoutSetRepository`) and `UnitModule`, with no circular imports. It does not import `ExerciseModule`: `normalizeExerciseName` is a plain function.
+3. ~~`PersonalRecordModule` imports `WorkoutModule` (for the exported `WorkoutSetRepository`) and `UnitModule`, with no circular imports. It does not import `ExerciseModule`: `normalizeExerciseName` is a plain function.~~ *(changed in review: the feature lives in `WorkoutModule`, which exports nothing.)*
 
 *Calculation*
 
@@ -56,14 +56,14 @@ so that I have objective evidence of whether the program is working.
 - [x] **T1. Shared pieces** (AC 4, 12)
   - [x] Add `BASE_UNIT_CODE` to `unit-registry.constant.ts`.
   - [x] Add `PersonalRecordMetricEnum` in `src/workout/enums/`, and the filter and row types in `src/workout/types/`.
-- [x] **T2. Repository** (AC 4–7): add `findPersonalRecordRows`. Export `WorkoutSetRepository` from `WorkoutModule`.
+- [x] **T2. Repository** (AC 4–7): add `findPersonalRecordRows`. ~~Export `WorkoutSetRepository` from `WorkoutModule`.~~ *(removed in review)*
 - [x] **T3. Service** (AC 2, 9–11, 14): `PersonalRecordService` and its types.
 - [x] **T4. HTTP** (AC 1, 2, 8, 11–14, 17): query DTO, response DTOs, mapper, controller.
-- [x] **T5. Module** (AC 3): `PersonalRecordModule`, registered in `AppModule`.
+- [x] **T5. Module** (AC 3): ~~`PersonalRecordModule`, registered in `AppModule`~~ *(changed in review: registered in `WorkoutModule`)*.
 - [x] **T6. Unit tests** (AC 15).
 - [x] **T7. e2e tests** (AC 16).
-- [ ] **T8. Verify** (AC 17, 18)
-  - [ ] Build, lint, typecheck and all tests pass.
+- [x] **T8. Verify** (AC 17, 18)
+  - [x] Build, lint, typecheck and all tests pass.
   - [x] `grep -rnE "'(kg|lb)'" src --include=*.ts | grep -vE '/tests/|unit-registry.constant'` prints nothing.
   - [x] `npm run migration:generate -- src/workout/migrations/check` reports no changes.
   - [x] Open `/api/docs`: six query params, the response schema and the `400` envelope are there.
@@ -86,7 +86,7 @@ These were checked on 2026-12-02 against PostgreSQL 18, TypeORM 0.3.20 and class
 1. **The Epley formula breaks ties if you rank by it as written.** `150 kg × 10` and `100 kg × 30` both equal 200. Postgres computes the first as 199.9999…, because 10/30 can't be stored exactly, so the later set could win. Rank by `weightKg * (30 + reps)`, which is exact. Return `weightKg * (30 + reps) / 30.0` as the value. This is the same formula, rearranged.
 2. **`ROW_NUMBER()` arrives as a string.** Compare with `'1'`, not `1`.
 3. **Raw queries don't convert types.** Dates become JS `Date` objects, so use `to_char(…, 'YYYY-MM-DD')`. Numerics arrive as strings, so use `NumericColumnTransformer.from`.
-4. **The metric enum can't live in `personal-record/`**, where the architecture puts it. `WorkoutSetRepository` needs it, and that would make the two modules import each other. It goes in `src/workout/enums/`.
+4. **The metric enum can't live in `personal-record/`**, where the architecture puts it. `WorkoutSetRepository` needs it, and that would make the two modules import each other. It goes in `src/workout/enums/`. *(No longer an issue after review: there is one module.)*
 5. **Decorators closest to the property report first.** Order decides the error code, so copy the DTO order below.
 
 ### Files
@@ -97,20 +97,20 @@ These were checked on 2026-12-02 against PostgreSQL 18, TypeORM 0.3.20 and class
 | `src/workout/enums/personal-record-metric.enum.ts` | NEW |
 | `src/workout/types/personal-record-filter.type.ts`, `personal-record-row.type.ts` | NEW |
 | `src/workout/repositories/workout-set.repository.ts` | UPDATE: `findPersonalRecordRows` |
-| `src/workout/workout.module.ts` | UPDATE: `exports: [WorkoutSetRepository]` |
-| `src/app.module.ts` | UPDATE: import `PersonalRecordModule` |
-| `src/personal-record/personal-record.module.ts` | NEW |
-| `src/personal-record/types/*.type.ts` (6 types, see *Types*) | NEW |
-| `src/personal-record/services/personal-record.service.ts` | NEW |
-| `src/personal-record/http/controllers/personal-record.controller.ts` | NEW |
-| `src/personal-record/http/dto/*.dto.ts` (see *DTOs*) | NEW |
-| `src/personal-record/http/mappers/personal-record-response.mapper.ts` | NEW |
-| `src/personal-record/tests/personal-record.service.spec.ts`, `personal-record.e2e-spec.ts` | NEW |
+| `src/workout/workout.module.ts` | UPDATE: ~~`exports: [WorkoutSetRepository]`~~ personal-record controller, service and mapper *(changed in review)* |
+| ~~`src/app.module.ts`~~ | *(no change after review)* |
+| ~~`src/personal-record/personal-record.module.ts`~~ | *(removed in review)* |
+| `src/workout/types/*.type.ts` (6 types, see *Types*) | NEW (moved from `src/personal-record/` in review) |
+| `src/workout/services/personal-record.service.ts` | NEW (moved from `src/personal-record/` in review) |
+| `src/workout/http/controllers/personal-record.controller.ts` | NEW (moved from `src/personal-record/` in review) |
+| `src/workout/http/dto/*.dto.ts` (see *DTOs*) | NEW (moved from `src/personal-record/` in review) |
+| `src/workout/http/mappers/personal-record-response.mapper.ts` | NEW (moved from `src/personal-record/` in review) |
+| `src/workout/tests/personal-record.service.spec.ts`, `personal-record.e2e-spec.ts` | NEW (moved from `src/personal-record/` in review) |
 
 What must not change in the updated files:
 
 - `WorkoutSetRepository`: `insertMany` and `findByEntryIds` stay as they are. Keep TypeORM's own constructor, because `withRepository` needs it.
-- `WorkoutModule`: only add `exports`.
+- `WorkoutModule`: ~~only add `exports`~~ only add the personal-record controller, service and mapper *(changed in review)*.
 - `unit-registry.constant.ts`: only add one line. `unit-registry-extension.spec.ts` replaces this file with a mock that lacks `BASE_UNIT_CODE`, so `UnitConversionService` and `IsSupportedUnit` must not use it.
 
 ### Types
@@ -138,7 +138,7 @@ export type PersonalRecordRowType = {
     entryId: string;
 };
 
-// src/personal-record/types/ (one file each)
+// src/workout/types/ (one file each)
 export type GetPersonalRecordsParamsType = {
     userId: string;
     exercise: string;
@@ -347,7 +347,7 @@ Response DTOs, one class per file. All fields use `!` except the optional ones. 
     - `No entries for this exercise in the comparison range.`
     - `No entries for this exercise in the current and comparison ranges.`
 - **Controller**: `@Controller('users/:userId/personal-records')`, `@ApiTags('personal-records')`, with the same shape as `WorkoutController.list`. Split off `unit` before calling the service: `@Query() { unit, ...query }`.
-- **Module**: imports `WorkoutModule` and `UnitModule` only. The providers are the service and the mapper. Don't provide `WorkoutSetRepository` again.
+- ~~**Module**: imports `WorkoutModule` and `UnitModule` only. The providers are the service and the mapper. Don't provide `WorkoutSetRepository` again.~~ *(changed in review: `WorkoutModule` registers the controller, service and mapper.)*
 
 ### Testing
 
@@ -392,6 +392,7 @@ Before finishing, change the Epley `rankBy` to `set.weightKg * (1 + set.reps / 3
 ### Differences from the architecture
 
 - The metric enum lives in `src/workout/enums/` (trap 4).
+- Personal records live in `WorkoutModule` *(changed in review; `architecture.md` and `epics.md` now match)*.
 - `personal-record.type.ts` is dropped, and extra small types and Swagger DTOs are added.
 - "Class-level validators" are property validators, as in 3.1.
 - Epley is ranked by a rearranged, equal formula (trap 1).
@@ -424,43 +425,44 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - Tests were written first and failed before the code existed.
 - With the Epley `rankBy` changed to `set.weightKg * (1 + set.reps / 30.0)`, only the e1RM tie test failed. Restored afterwards.
-- `npm test`: unit 45/45, e2e 74/75. The failure is `create-workout.e2e-spec.ts` › "reports every invalid field of one request". It also fails on a clean copy of HEAD (3bbd962), so this story did not cause it.
+- `npm test`: unit 45/45, e2e 74/75. The failure is `create-workout.e2e-spec.ts` › "reports every invalid field of one request". It also fails on a clean copy of HEAD (1f487ed), so this story did not cause it.
+- Cause: commit `66980a2` replaced the blank-name check with `@IsNotEmpty()`, which accepts spaces. The author approved changing the test's name from `'  '` to `''`. Final `npm test`: unit 45/45, e2e 75/75.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created
 - T1–T7 are done: 13 unit tests and 30 e2e tests for this story pass.
-- T8: build, lint, typecheck, the unit-literal grep, the migration check and the Swagger JSON are all clean. The "all tests pass" box stays open because of the failing existing test above; AC 18 is not met until the author decides how to fix it.
+- T8: build, lint, typecheck, all tests, the unit-literal grep, the migration check and the Swagger JSON are clean. Exception to AC 18 ("existing tests unchanged"): one existing test input was changed, with the author's approval.
+- Author's decision after implementation: personal records live in `WorkoutModule`, because they have no entities or repositories of their own. `PersonalRecordModule` was removed and its files moved to `src/workout/`. `WorkoutSetRepository` is no longer exported. This replaces AC 3 and T5; behaviour is unchanged.
 
 ### File List
 
-- `src/app.module.ts` (modified)
 - `src/unit/constants/unit-registry.constant.ts` (modified)
 - `src/workout/repositories/workout-set.repository.ts` (modified)
 - `src/workout/workout.module.ts` (modified)
-- `src/personal-record/http/controllers/personal-record.controller.ts` (new)
-- `src/personal-record/http/dto/personal-record-comparison-response.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-data-response.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-date-range-response.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-delta-response.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-delta-value-response.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-meta-response.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-query.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-range-response.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-response.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-set-response.dto.ts` (new)
-- `src/personal-record/http/dto/personal-record-value-response.dto.ts` (new)
-- `src/personal-record/http/mappers/personal-record-response.mapper.ts` (new)
-- `src/personal-record/personal-record.module.ts` (new)
-- `src/personal-record/services/personal-record.service.ts` (new)
-- `src/personal-record/tests/personal-record.e2e-spec.ts` (new)
-- `src/personal-record/tests/personal-record.service.spec.ts` (new)
-- `src/personal-record/types/get-personal-records-params.type.ts` (new)
-- `src/personal-record/types/personal-record-comparison.type.ts` (new)
-- `src/personal-record/types/personal-record-delta.type.ts` (new)
-- `src/personal-record/types/personal-record-range.type.ts` (new)
-- `src/personal-record/types/personal-record-result.type.ts` (new)
-- `src/personal-record/types/personal-record-set.type.ts` (new)
+- `src/workout/tests/create-workout.e2e-spec.ts` (modified)
+- `src/workout/http/controllers/personal-record.controller.ts` (new)
+- `src/workout/http/dto/personal-record-comparison-response.dto.ts` (new)
+- `src/workout/http/dto/personal-record-data-response.dto.ts` (new)
+- `src/workout/http/dto/personal-record-date-range-response.dto.ts` (new)
+- `src/workout/http/dto/personal-record-delta-response.dto.ts` (new)
+- `src/workout/http/dto/personal-record-delta-value-response.dto.ts` (new)
+- `src/workout/http/dto/personal-record-meta-response.dto.ts` (new)
+- `src/workout/http/dto/personal-record-query.dto.ts` (new)
+- `src/workout/http/dto/personal-record-range-response.dto.ts` (new)
+- `src/workout/http/dto/personal-record-response.dto.ts` (new)
+- `src/workout/http/dto/personal-record-set-response.dto.ts` (new)
+- `src/workout/http/dto/personal-record-value-response.dto.ts` (new)
+- `src/workout/http/mappers/personal-record-response.mapper.ts` (new)
+- `src/workout/services/personal-record.service.ts` (new)
+- `src/workout/tests/personal-record.e2e-spec.ts` (new)
+- `src/workout/tests/personal-record.service.spec.ts` (new)
+- `src/workout/types/get-personal-records-params.type.ts` (new)
+- `src/workout/types/personal-record-comparison.type.ts` (new)
+- `src/workout/types/personal-record-delta.type.ts` (new)
+- `src/workout/types/personal-record-range.type.ts` (new)
+- `src/workout/types/personal-record-result.type.ts` (new)
+- `src/workout/types/personal-record-set.type.ts` (new)
 - `src/workout/enums/personal-record-metric.enum.ts` (new)
 - `src/workout/types/personal-record-filter.type.ts` (new)
 - `src/workout/types/personal-record-row.type.ts` (new)
@@ -470,3 +472,6 @@ Claude Opus 5.5 (claude-opus-5-5)
 ## Change Log
 
 - 2026-12-02: Implemented the personal-records endpoint (T1–T7). T8 waits on an existing failing test.
+- 2026-12-02: Fixed the failing existing test with the author's approval. All tests pass; moved to review.
+- 2026-12-02: Moved personal records into `WorkoutModule` (author's decision, replaces AC 3 and T5). All tests pass.
+- 2026-12-02: Updated `architecture.md`, `epics.md`, story 2-2 and `AI_WORKFLOW.md` to match.

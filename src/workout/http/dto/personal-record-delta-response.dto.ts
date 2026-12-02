@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { PersonalRecordDeltaValueResponseDto } from '~personal-record/http/dto/personal-record-delta-value-response.dto';
+import { PersonalRecordDeltaValueResponseDto } from '~workout/http/dto/personal-record-delta-value-response.dto';
 
 export class PersonalRecordDeltaResponseDto {
     @ApiProperty({ type: PersonalRecordDeltaValueResponseDto })

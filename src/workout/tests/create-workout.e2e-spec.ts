@@ -138,7 +138,7 @@ describe('POST /api/v1/users/:userId/workouts', () => {
                         { ...validSet, weight: -1 }
                     ]
                 },
-                { exerciseName: '  ', sets: [] }
+                { exerciseName: '', sets: [] }
             ]
         });
 

@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { isNil, keyBy } from 'lodash';
 import { normalizeExerciseName } from '~exercise/helpers/exercise-name.helper';
-import { GetPersonalRecordsParamsType } from '~personal-record/types/get-personal-records-params.type';
-import { PersonalRecordComparisonType } from '~personal-record/types/personal-record-comparison.type';
-import { PersonalRecordDeltaType } from '~personal-record/types/personal-record-delta.type';
-import { PersonalRecordRangeType } from '~personal-record/types/personal-record-range.type';
-import { PersonalRecordResultType } from '~personal-record/types/personal-record-result.type';
-import { PersonalRecordSetType } from '~personal-record/types/personal-record-set.type';
+import { GetPersonalRecordsParamsType } from '~workout/types/get-personal-records-params.type';
+import { PersonalRecordComparisonType } from '~workout/types/personal-record-comparison.type';
+import { PersonalRecordDeltaType } from '~workout/types/personal-record-delta.type';
+import { PersonalRecordRangeType } from '~workout/types/personal-record-range.type';
+import { PersonalRecordResultType } from '~workout/types/personal-record-result.type';
+import { PersonalRecordSetType } from '~workout/types/personal-record-set.type';
 import { PersonalRecordMetricEnum } from '~workout/enums/personal-record-metric.enum';
 import { WorkoutSetRepository } from '~workout/repositories/workout-set.repository';
 import { PersonalRecordFilterType } from '~workout/types/personal-record-filter.type';

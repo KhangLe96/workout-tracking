@@ -1,7 +1,7 @@
-import { PersonalRecordResponseMapper } from '~personal-record/http/mappers/personal-record-response.mapper';
-import { PersonalRecordService } from '~personal-record/services/personal-record.service';
-import { PersonalRecordDeltaType } from '~personal-record/types/personal-record-delta.type';
-import { PersonalRecordRangeType } from '~personal-record/types/personal-record-range.type';
+import { PersonalRecordResponseMapper } from '~workout/http/mappers/personal-record-response.mapper';
+import { PersonalRecordService } from '~workout/services/personal-record.service';
+import { PersonalRecordDeltaType } from '~workout/types/personal-record-delta.type';
+import { PersonalRecordRangeType } from '~workout/types/personal-record-range.type';
 import { UnitConversionService } from '~unit/services/unit-conversion.service';
 import { PersonalRecordMetricEnum } from '~workout/enums/personal-record-metric.enum';
 import { WorkoutSetRepository } from '~workout/repositories/workout-set.repository';

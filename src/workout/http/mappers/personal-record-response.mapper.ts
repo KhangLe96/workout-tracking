@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { isNil, mapValues, round } from 'lodash';
-import { PersonalRecordRangeResponseDto } from '~personal-record/http/dto/personal-record-range-response.dto';
-import { PersonalRecordResponseDto } from '~personal-record/http/dto/personal-record-response.dto';
-import { PersonalRecordRangeType } from '~personal-record/types/personal-record-range.type';
-import { PersonalRecordResultType } from '~personal-record/types/personal-record-result.type';
+import { PersonalRecordRangeResponseDto } from '~workout/http/dto/personal-record-range-response.dto';
+import { PersonalRecordResponseDto } from '~workout/http/dto/personal-record-response.dto';
+import { PersonalRecordRangeType } from '~workout/types/personal-record-range.type';
+import { PersonalRecordResultType } from '~workout/types/personal-record-result.type';
 import { UnitConversionService } from '~unit/services/unit-conversion.service';
 
 @Injectable()
