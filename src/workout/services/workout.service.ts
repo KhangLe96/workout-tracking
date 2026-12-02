@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { groupBy } from 'lodash';
+import { groupBy, isEmpty } from 'lodash';
 import { DataSource } from 'typeorm';
+import { ExerciseMetadataType } from '~exercise/types/exercise-metadata.type';
 import { normalizeExerciseName } from '~exercise/helpers/exercise-name.helper';
 import { ExerciseService } from '~exercise/services/exercise.service';
+import { ErrorCodeEnum } from '~shared/enums/error-code.enum';
+import { DomainException } from '~shared/exceptions/domain.exception';
 import { UnitConversionService } from '~unit/services/unit-conversion.service';
 import { CALENDAR_DATE_PATTERN } from '~workout/constants/workout.constant';
 import { WorkoutEntryEntity } from '~workout/entities/workout-entry.entity';
@@ -23,6 +26,12 @@ export class WorkoutService {
     ) {}
 
     async logWorkout(params: LogWorkoutParamsType): Promise<WorkoutEntryWithExerciseType[]> {
+        // Checked before the transaction so an unknown name is a 400, not an FK violation (500).
+        const exerciseByName = await this.exerciseService.resolveMetadata(
+            params.entries.map((entry) => normalizeExerciseName(entry.exerciseName))
+        );
+        this.assertExercisesExist(params, exerciseByName);
+
         const entries = await this.dataSource.transaction(async (manager) => {
             const entryRepository = manager.withRepository(this.workoutEntryRepository);
             const setRepository = manager.withRepository(this.workoutSetRepository);
@@ -39,8 +48,30 @@ export class WorkoutService {
             return savedEntries.map((savedEntry) => ({ ...savedEntry, sets: setsByEntryId[savedEntry.id] }));
         });
 
-        const exerciseByKey = await this.exerciseService.resolveMetadata(entries.map((entry) => entry.exerciseKey));
-        return entries.map((entry) => ({ entry, exercise: exerciseByKey.get(entry.exerciseKey) ?? null }));
+        return entries.map((entry) => ({
+            entry,
+            exercise: exerciseByName.get(entry.exerciseName) as ExerciseMetadataType
+        }));
+    }
+
+    private assertExercisesExist(
+        params: LogWorkoutParamsType,
+        exerciseByName: Map<string, ExerciseMetadataType>
+    ): void {
+        const details = params.entries.flatMap((entry, index) =>
+            exerciseByName.has(normalizeExerciseName(entry.exerciseName))
+                ? []
+                : [
+                      {
+                          field: `entries[${index}].exerciseName`,
+                          issue: `Unknown exercise '${entry.exerciseName}'`,
+                          code: ErrorCodeEnum.VALIDATION_ERROR
+                      }
+                  ]
+        );
+        if (!isEmpty(details)) {
+            throw new DomainException(ErrorCodeEnum.VALIDATION_ERROR, 'Request validation failed.', details);
+        }
     }
 
     private buildEntry(
@@ -49,8 +80,7 @@ export class WorkoutService {
     ): WorkoutEntryEntity {
         return this.workoutEntryRepository.create({
             userId: params.userId,
-            exerciseName: entry.exerciseName,
-            exerciseKey: normalizeExerciseName(entry.exerciseName),
+            exerciseName: normalizeExerciseName(entry.exerciseName),
             // The DTO guarantees one of the two dates is set.
             ...this.resolveWorkoutDate((entry.date ?? params.date) as string, params.timezone),
             timezone: params.timezone ?? null

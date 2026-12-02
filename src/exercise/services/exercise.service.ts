@@ -7,11 +7,11 @@ import { ExerciseMetadataType } from '~exercise/types/exercise-metadata.type';
 export class ExerciseService {
     constructor(private readonly exerciseRepository: ExerciseRepository) {}
 
-    async resolveMetadata(exerciseKeys: string[]): Promise<Map<string, ExerciseMetadataType>> {
-        if (isEmpty(exerciseKeys)) {
+    async resolveMetadata(normalizedNames: string[]): Promise<Map<string, ExerciseMetadataType>> {
+        if (isEmpty(normalizedNames)) {
             return new Map();
         }
-        const exercises = await this.exerciseRepository.findByNormalizedNames(uniq(exerciseKeys));
+        const exercises = await this.exerciseRepository.findByNormalizedNames(uniq(normalizedNames));
         return new Map(
             exercises.map((exercise) => [
                 exercise.normalizedName,

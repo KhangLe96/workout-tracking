@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { range, sortBy } from 'lodash';
 import { DataSource } from 'typeorm';
+import { ExerciseEntity } from '~exercise/entities/exercise.entity';
 import { DatabaseTestHelper } from '~shared/tests/database-test.helper';
 import { TestHelper } from '~shared/tests/test.helper';
 
@@ -12,6 +13,8 @@ describe('POST /api/v1/users/:userId/workouts concurrently', () => {
     beforeAll(async () => {
         await testHelper.initialize();
         await testHelper.getTestHelperModule(DatabaseTestHelper).truncateAll();
+        const dataSource = await testHelper.getService(DataSource);
+        await dataSource.getRepository(ExerciseEntity).save({ name: 'Bench Press', normalizedName: 'bench press' });
     });
 
     afterAll(async () => {

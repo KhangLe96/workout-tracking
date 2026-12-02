@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { ExerciseService } from '~exercise/services/exercise.service';
+import { DomainException } from '~shared/exceptions/domain.exception';
 import { UnitConversionService } from '~unit/services/unit-conversion.service';
 import { WorkoutEntryEntity } from '~workout/entities/workout-entry.entity';
 import { WorkoutSetEntity } from '~workout/entities/workout-set.entity';
@@ -30,7 +31,17 @@ describe('WorkoutService', () => {
         };
         const manager = { withRepository: (repository: unknown) => repository };
         const dataSource = { transaction: (work: (m: typeof manager) => unknown) => work(manager) };
-        const exerciseService = { resolveMetadata: jest.fn(async () => new Map()) };
+        // The fake catalog knows only 'bench press'.
+        const exerciseService = {
+            resolveMetadata: jest.fn(
+                async (names: string[]) =>
+                    new Map(
+                        names
+                            .filter((name) => name === 'bench press')
+                            .map((name) => [name, { name: 'Bench Press', muscleGroups: ['chest'] }])
+                    )
+            )
+        };
         service = new WorkoutService(
             dataSource as unknown as DataSource,
             entryRepository as unknown as WorkoutEntryRepository,
@@ -97,16 +108,36 @@ describe('WorkoutService', () => {
         expect(entry.workoutDate).toBe('2026-11-20');
     });
 
-    it('keeps weight and unit verbatim, converts to kg and normalizes the exercise key', async () => {
+    it('keeps weight and unit verbatim, converts to kg and normalizes the exercise name', async () => {
         const entry = await logEntry({
             date: '2026-11-24',
-            entries: [{ exerciseName: ' Bench  PRESS', sets: [{ reps: 5, weight: 100, unit: 'lb' }] }]
+            entries: [{ exerciseName: ' Bench PRESS ', sets: [{ reps: 5, weight: 100, unit: 'lb' }] }]
         });
         const [set] = setRepository.insertMany.mock.calls[0][0];
 
-        expect(entry.exerciseName).toBe(' Bench  PRESS');
-        expect(entry.exerciseKey).toBe('bench press');
+        expect(entry.exerciseName).toBe('bench press');
         expect(set).toMatchObject({ entryId: 'entry-0', reps: 5, weight: 100, unit: 'lb' });
         expect(set.weightKg).toBeCloseTo(45.359237, 6);
+    });
+
+    it('rejects unknown exercises with their field paths and writes nothing', async () => {
+        const result = service.logWorkout({
+            userId,
+            date: '2026-11-24',
+            entries: [
+                { exerciseName: 'Bench Press', sets: [benchSet] },
+                { exerciseName: 'Mystery Lift', sets: [benchSet] },
+                { exerciseName: 'bench  press', sets: [benchSet] }
+            ]
+        });
+
+        await expect(result).rejects.toBeInstanceOf(DomainException);
+        await expect(result).rejects.toMatchObject({
+            details: [
+                { field: 'entries[1].exerciseName', code: 'VALIDATION_ERROR' },
+                { field: 'entries[2].exerciseName', code: 'VALIDATION_ERROR' }
+            ]
+        });
+        expect(entryRepository.insertMany).not.toHaveBeenCalled();
     });
 });

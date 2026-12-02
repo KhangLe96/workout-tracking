@@ -1,9 +1,10 @@
-import { Column, CreateDateColumn, Entity, Index, OneToMany, PrimaryColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, PrimaryColumn } from 'typeorm';
+import { ExerciseEntity } from '~exercise/entities/exercise.entity';
 import { WorkoutSetEntity } from '~workout/entities/workout-set.entity';
 
 @Entity('workout_entry')
 @Index('IDX_workout_entry_userId_workoutDate_id', ['userId', 'workoutDate', 'id'])
-@Index('IDX_workout_entry_userId_exerciseKey_workoutDate', ['userId', 'exerciseKey', 'workoutDate'])
+@Index('IDX_workout_entry_userId_exerciseName_workoutDate', ['userId', 'exerciseName', 'workoutDate'])
 export class WorkoutEntryEntity {
     @PrimaryColumn({ type: 'uuid', default: () => 'uuidv7()', primaryKeyConstraintName: 'PK_workout_entry_id' })
     id!: string;
@@ -13,9 +14,6 @@ export class WorkoutEntryEntity {
 
     @Column({ type: 'varchar' })
     exerciseName!: string;
-
-    @Column({ type: 'varchar' })
-    exerciseKey!: string;
 
     // The user's local training day, fixed at write time (see WorkoutService.resolveWorkoutDate).
     // Not derived from UTC on read: the UTC day often differs from the local one (01:00 at +07:00 is the
@@ -35,6 +33,15 @@ export class WorkoutEntryEntity {
 
     @CreateDateColumn({ type: 'timestamptz' })
     createdAt!: Date;
+
+    // No ON DELETE action: a catalog exercise that has workouts cannot be deleted.
+    @ManyToOne(() => ExerciseEntity)
+    @JoinColumn({
+        name: 'exerciseName',
+        referencedColumnName: 'normalizedName',
+        foreignKeyConstraintName: 'FK_workout_entry_exerciseName'
+    })
+    exercise!: ExerciseEntity;
 
     @OneToMany(() => WorkoutSetEntity, (set) => set.entry)
     sets!: WorkoutSetEntity[];

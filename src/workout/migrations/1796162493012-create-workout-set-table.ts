@@ -2,7 +2,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 
 const schema = process.env.WORKOUT_DB_SCHEMA || 'workout';
 
-export class CreateWorkoutSetTable1796148521215 implements MigrationInterface {
+export class CreateWorkoutSetTable1796162493012 implements MigrationInterface {
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(`
             CREATE TABLE ${schema}."workout_set" (

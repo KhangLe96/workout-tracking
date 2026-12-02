@@ -4,18 +4,19 @@ import {
     ArrayMaxSize,
     ArrayNotEmpty,
     IsArray,
-    IsISO8601, IsNotEmpty,
+    IsISO8601,
+    IsNotEmpty,
     IsString,
     Matches,
     ValidateIf,
     ValidateNested
-} from "class-validator";
+} from 'class-validator';
 import { MAX_SETS_PER_ENTRY, WORKOUT_DATE_PATTERN } from '~workout/constants/workout.constant';
 import { CreateWorkoutSetDto } from '~workout/http/dto/create-workout-set.dto';
 
 export class CreateWorkoutEntryDto {
     @ApiProperty({
-        description: 'Matched to the exercise catalog case- and whitespace-insensitively',
+        description: 'Must name a catalog exercise; compared trimmed and case-insensitively',
         example: 'Bench Press'
     })
     @IsString()

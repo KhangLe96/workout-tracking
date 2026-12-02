@@ -12,11 +12,11 @@ export class WorkoutEntryResponseDto {
     @ApiProperty({ format: 'date', example: '2026-11-25' })
     date!: string;
 
-    @ApiProperty({ description: 'As submitted', example: 'Bench Press' })
+    @ApiProperty({ description: 'Normalized: trimmed and lower-cased', example: 'bench press' })
     exerciseName!: string;
 
-    @ApiProperty({ type: WorkoutExerciseResponseDto, nullable: true, description: 'null when not in the catalog' })
-    exercise!: WorkoutExerciseResponseDto | null;
+    @ApiProperty({ type: WorkoutExerciseResponseDto })
+    exercise!: WorkoutExerciseResponseDto;
 
     @ApiProperty({ type: [WorkoutSetResponseDto] })
     sets!: WorkoutSetResponseDto[];

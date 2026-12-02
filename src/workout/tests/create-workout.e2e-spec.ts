@@ -24,22 +24,26 @@ describe('POST /api/v1/users/:userId/workouts', () => {
 
     beforeEach(async () => {
         await testHelper.getTestHelperModule(DatabaseTestHelper).truncateAll();
+        await insertCatalog();
     });
 
     afterAll(async () => {
         await testHelper.close();
     });
 
-    async function insertBenchPressCatalog(): Promise<void> {
-        const [chest, triceps] = await dataSource
+    // Every logged exercise must exist in the catalog (FK on the normalized name).
+    async function insertCatalog(): Promise<void> {
+        const [chest, triceps, quads] = await dataSource
             .getRepository(MuscleGroupEntity)
-            .save([{ code: 'chest' }, { code: 'triceps' }]);
-        const exercise = await dataSource
-            .getRepository(ExerciseEntity)
-            .save({ name: 'Bench Press', normalizedName: 'bench press' });
+            .save([{ code: 'chest' }, { code: 'triceps' }, { code: 'quads' }]);
+        const [benchPress, squat] = await dataSource.getRepository(ExerciseEntity).save([
+            { name: 'Bench Press', normalizedName: 'bench press' },
+            { name: 'Squat', normalizedName: 'squat' }
+        ]);
         await dataSource.getRepository(ExerciseMuscleGroupEntity).insert([
-            { exerciseId: exercise.id, muscleGroupId: triceps.id },
-            { exerciseId: exercise.id, muscleGroupId: chest.id }
+            { exerciseId: benchPress.id, muscleGroupId: triceps.id },
+            { exerciseId: benchPress.id, muscleGroupId: chest.id },
+            { exerciseId: squat.id, muscleGroupId: quads.id }
         ]);
     }
 
@@ -51,25 +55,23 @@ describe('POST /api/v1/users/:userId/workouts', () => {
     }
 
     it('stores every entry and set and returns them in request order', async () => {
-        await insertBenchPressCatalog();
-
         const response = await testHelper.post(url).send({
             date: '2026-11-24',
             entries: [
                 {
-                    exerciseName: ' bench  press',
+                    exerciseName: ' Bench PRESS ',
                     sets: [validSet, { reps: 3, weight: 102.5, unit: 'kg' }]
                 },
-                { exerciseName: 'Mystery Lift', date: '2026-11-20', sets: [{ reps: 5, weight: 100, unit: 'lb' }] }
+                { exerciseName: 'Squat', date: '2026-11-20', sets: [{ reps: 5, weight: 100, unit: 'lb' }] }
             ]
         });
 
         expect(response.status).toBe(HttpStatus.CREATED);
-        const [bench, mystery] = response.body.data;
+        const [bench, squat] = response.body.data;
         expect(bench).toMatchObject({
             userId,
             date: '2026-11-24',
-            exerciseName: ' bench  press',
+            exerciseName: 'bench press',
             exercise: { name: 'Bench Press', muscleGroups: ['chest', 'triceps'] },
             sets: [
                 { reps: 5, weight: 100, unit: 'kg', weightKg: 100, volumeKg: 500 },
@@ -77,20 +79,39 @@ describe('POST /api/v1/users/:userId/workouts', () => {
             ]
         });
         expect(bench.createdAt).toMatch(/Z$/);
-        expect(mystery).toMatchObject({
+        expect(squat).toMatchObject({
             date: '2026-11-20',
-            exerciseName: 'Mystery Lift',
-            exercise: null,
+            exerciseName: 'squat',
+            exercise: { name: 'Squat', muscleGroups: ['quads'] },
             sets: [{ reps: 5, weight: 100, unit: 'lb', weightKg: 45.36, volumeKg: 226.8 }]
         });
 
         const [storedSet] = await dataSource.query(
             `SELECT weight, unit, "weightKg" FROM workout.workout_set WHERE "entryId" = $1`,
-            [mystery.id]
+            [squat.id]
         );
         expect(Number(storedSet.weight)).toBe(100);
         expect(storedSet.unit).toBe('lb');
         expect(Number(storedSet.weightKg)).toBe(45.359237);
+    });
+
+    it('rejects exercises missing from the catalog, comparing trimmed and case-insensitive names only', async () => {
+        const response = await testHelper.post(url).send({
+            date: '2026-11-24',
+            entries: [
+                validEntry,
+                { exerciseName: 'Mystery Lift', sets: [validSet] },
+                { exerciseName: 'bench  press', sets: [validSet] }
+            ]
+        });
+
+        expect(response.status).toBe(HttpStatus.BAD_REQUEST);
+        expect(response.body.error.code).toBe(ErrorCodeEnum.VALIDATION_ERROR);
+        expect(response.body.error.details).toEqual([
+            expect.objectContaining({ field: 'entries[1].exerciseName', code: ErrorCodeEnum.VALIDATION_ERROR }),
+            expect.objectContaining({ field: 'entries[2].exerciseName', code: ErrorCodeEnum.VALIDATION_ERROR })
+        ]);
+        expect(await countRows()).toEqual({ entries: 0, sets: 0 });
     });
 
     it('stores the local date in the given timezone and the UTC instant', async () => {
