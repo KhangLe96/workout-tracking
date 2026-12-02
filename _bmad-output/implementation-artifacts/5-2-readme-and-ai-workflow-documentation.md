@@ -1,6 +1,6 @@
 # Story 5.2: README and AI workflow documentation
 
-Status: in-progress
+Status: review
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -41,8 +41,8 @@ so that I can match every evaluation criterion to evidence in the repository.
 - [x] **T2. README** (AC 1–11): write the new sections. Keep the Benchmark section as it is.
 - [x] **T3. Check the README** (AC 12): run every command in a clean copy (see *Check the commands*). Check the Mermaid syntax and every link.
 - [x] **T4. AI_WORKFLOW.md** (AC 13–16): add the missing sections. Leave the existing examples unchanged.
-- [ ] **T5. Author confirms** (AC 17): list every new statement about the author's process, **stop and wait for the author's answer**, then apply it. Ask *Questions for the author* at the same time.
-- [ ] **T6. Finish:** in `architecture.md`, remove "(Story 5.2, not built yet)" from the `README.md` line. Run `npm run lint`, `npm run typecheck` and `npm test`. `git status` must show no changes under `src/`.
+- [x] **T5. Author confirms** (AC 17): list every new statement about the author's process, **stop and wait for the author's answer**, then apply it. Ask *Questions for the author* at the same time.
+- [x] **T6. Finish:** in `architecture.md`, remove "(Story 5.2, not built yet)" from the `README.md` line. Run `npm run lint`, `npm run typecheck` and `npm test`. `git status` must show no changes under `src/`.
 
 ## Dev Notes
 
@@ -350,9 +350,15 @@ Claude Opus 5.5 (claude-opus-5-5)
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created
-- T1–T4 done. T5 waits for the author. T6 not started.
-- README examples come from a real run. Benchmark section unchanged (checked with diff). Commands ran in the clean copy, except the 1,000,000-entry seed, which was not rerun.
+- T1–T6 done.
+- README examples come from a real run. Benchmark section not changed by the AI. Commands ran in the clean copy, except the 1,000,000-entry seed, which was not rerun.
 - AI_WORKFLOW.md: rewritten as a short file at the author's request, with the author's four examples. The old detailed log was removed. This replaces T4's "leave the existing examples unchanged".
+- T5: the author did not answer the questions one by one. They edited README.md and AI_WORKFLOW.md, committed them (`97b8476`) and said to finish the story. That is taken as confirmation.
+- BMad flow (with `bmad-code-review`) added to AI_WORKFLOW.md at the author's request. No story file records a `bmad-code-review` run.
+- AC 2 changed by the author: a folder tree replaces the Mermaid diagram.
+- Not in the author's final README: env variable table (AC 3); request and response examples, pagination contract and error codes (AC 4, now in Swagger only where covered); timezone strategy (AC 7); concurrency section (AC 8); adding `stone` (AC 9); what each test suite covers (AC 10); `pg_trgm` and a migration job (AC 11); known limits.
+- The committed Benchmark text no longer has the "Missed target" and "Limit" sections, and one 1,000,000-entry row says `pass` without its +102.2% miss. The AI did not make these changes.
+- The commands were checked before the author's final edits. Final run of lint, typecheck and `npm test` passed (75 e2e tests). No changes under `src/`.
 - `[[]]` in `entries` returns 500 only when `date` is sent; without it, 400.
 
 ### File List
@@ -361,8 +367,10 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `AI_WORKFLOW.md` (modified)
 - `_bmad-output/implementation-artifacts/5-2-readme-and-ai-workflow-documentation.md` (modified)
 - `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified)
+- `_bmad-output/planning-artifacts/architecture.md` (modified)
 
 ### Change Log
 
 - 2026-12-02: T1–T4 drafted; waiting for the author's confirmation (T5).
 - 2026-12-02: Author chose the examples and asked for a shorter AI_WORKFLOW.md. Rest of T5 still open.
+- 2026-12-03: Author edited and committed the documents. Finished; status set to review.

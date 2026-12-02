@@ -483,7 +483,7 @@ async create(@Param() { userId }: UserParamDto, @Body() dto: CreateWorkoutDto): 
 
 ```
 workout-logging/
-├── README.md                          # (Story 5.2, not built yet) architecture (Mermaid diagram), setup, API, schema, timezone strategy, trade-offs, benchmark table
+├── README.md                          # architecture (Mermaid diagram), setup, API, schema, timezone strategy, trade-offs, benchmark table
 ├── AI_WORKFLOW.md                     # tools, corrections, rejections, prompting strategy
 ├── CLAUDE.md
 ├── package.json                       # scripts: build, start, start:dev, start:prod, lint, typecheck, test, test:unit, test:e2e,

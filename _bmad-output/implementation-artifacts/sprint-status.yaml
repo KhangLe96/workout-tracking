@@ -1,5 +1,5 @@
 # generated: 2026-11-30T15:27:44Z
-# last_updated: 2026-12-02T00:00:00Z
+# last_updated: 2026-12-03T00:00:00Z
 # project: workout-tracking
 # project_key: NOKEY
 # tracking_system: file-system
@@ -35,7 +35,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-11-30T15:27:44Z
-last_updated: 2026-12-02T00:00:00Z
+last_updated: 2026-12-03T00:00:00Z
 project: workout-tracking
 project_key: NOKEY
 tracking_system: file-system
@@ -68,5 +68,5 @@ development_status:
   # Epic 5: Proven Performance and Submission Package
   epic-5: in-progress
   5-1-performance-dataset-and-reproducible-benchmark: review
-  5-2-readme-and-ai-workflow-documentation: in-progress
+  5-2-readme-and-ai-workflow-documentation: review
   epic-5-retrospective: optional
