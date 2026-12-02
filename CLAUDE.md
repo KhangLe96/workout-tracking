@@ -90,6 +90,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ## Migrations
 
 - Never create migration files manually — always generate them so TypeORM can diff entities against the real schema.
+- Migration file names are kebab-case: pass a kebab-case name to the generator (`npm run migration:generate -- src/<feature>/migrations/create-exercise-and-muscle-group-tables`). The file becomes `<timestamp>-create-exercise-and-muscle-group-tables.ts`, and the class stays PascalCase.
 - After generation, remove the redundant `name` property TypeORM adds to the class (e.g. `name = 'AddNoteToInventoryStock1778040244789'`) — it duplicates the class name and is not used by the existing codebase.
 - After generation, replace every hardcoded schema string (e.g. `"inventory"."table_name"`) with a schema constant. TypeORM always hardcodes the schema — this is a required post-generation edit before committing:
   - If no constant exists, define one at the top of the file: `const schema = process.env.<APP>_DB_SCHEMA || '<default>';` (e.g. `process.env.AKENEO_DB_SCHEMA || 'akeneo'`).
