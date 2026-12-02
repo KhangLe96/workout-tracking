@@ -16,6 +16,8 @@
     "migration:generate": "npm run typeorm -- migration:generate",
     "migration:run": "npm run typeorm -- migration:run",
     "seed:exercises": "node --env-file-if-exists=.env -r ts-node/register -r tsconfig-paths/register src/scripts/seed-exercises.ts",
+    "seed:perf": "node --env-file-if-exists=.env -r ts-node/register -r tsconfig-paths/register src/scripts/seed-perf.ts",
+    "benchmark": "node --env-file-if-exists=.env -r ts-node/register -r tsconfig-paths/register src/scripts/benchmark.ts",
     "test:unit": "jest --config jest.json",
     "test:e2e": "jest --config jest-e2e.json --runInBand",
     "test": "npm run test:unit && npm run test:e2e"
