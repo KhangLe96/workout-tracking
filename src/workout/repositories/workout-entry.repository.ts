@@ -20,9 +20,18 @@ export class WorkoutEntryRepository extends Repository<WorkoutEntryEntity> {
             .limit(filter.limit);
 
         if (!isNil(filter.exerciseName)) {
-            query.andWhere(`entry.exerciseName ILIKE :exercisePattern ESCAPE '\\'`, {
-                exercisePattern: `%${this.escapeLike(filter.exerciseName)}%`
-            });
+            // Matches names in the small catalog, not in every workout of the user; then index can be used.
+            query
+                .andWhere((qb) => {
+                    const matchingExercises = qb
+                        .subQuery()
+                        .select('exercise.normalizedName')
+                        .from(ExerciseEntity, 'exercise')
+                        .where(`exercise.normalizedName ILIKE :exercisePattern ESCAPE '\\'`)
+                        .getQuery();
+                    return `entry.exerciseName IN ${matchingExercises}`;
+                })
+                .setParameter('exercisePattern', `%${this.escapeLike(filter.exerciseName)}%`);
         }
         if (!isNil(filter.from)) {
             query.andWhere('entry.workoutDate >= :from', { from: filter.from });
