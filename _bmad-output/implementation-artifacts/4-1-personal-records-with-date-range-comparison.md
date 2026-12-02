@@ -1,6 +1,6 @@
 # Story 4.1: Personal records with date-range comparison
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -53,20 +53,20 @@ so that I have objective evidence of whether the program is working.
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Shared pieces** (AC 4, 12)
-  - [ ] Add `BASE_UNIT_CODE` to `unit-registry.constant.ts`.
-  - [ ] Add `PersonalRecordMetricEnum` in `src/workout/enums/`, and the filter and row types in `src/workout/types/`.
-- [ ] **T2. Repository** (AC 4–7): add `findPersonalRecordRows`. Export `WorkoutSetRepository` from `WorkoutModule`.
-- [ ] **T3. Service** (AC 2, 9–11, 14): `PersonalRecordService` and its types.
-- [ ] **T4. HTTP** (AC 1, 2, 8, 11–14, 17): query DTO, response DTOs, mapper, controller.
-- [ ] **T5. Module** (AC 3): `PersonalRecordModule`, registered in `AppModule`.
-- [ ] **T6. Unit tests** (AC 15).
-- [ ] **T7. e2e tests** (AC 16).
+- [x] **T1. Shared pieces** (AC 4, 12)
+  - [x] Add `BASE_UNIT_CODE` to `unit-registry.constant.ts`.
+  - [x] Add `PersonalRecordMetricEnum` in `src/workout/enums/`, and the filter and row types in `src/workout/types/`.
+- [x] **T2. Repository** (AC 4–7): add `findPersonalRecordRows`. Export `WorkoutSetRepository` from `WorkoutModule`.
+- [x] **T3. Service** (AC 2, 9–11, 14): `PersonalRecordService` and its types.
+- [x] **T4. HTTP** (AC 1, 2, 8, 11–14, 17): query DTO, response DTOs, mapper, controller.
+- [x] **T5. Module** (AC 3): `PersonalRecordModule`, registered in `AppModule`.
+- [x] **T6. Unit tests** (AC 15).
+- [x] **T7. e2e tests** (AC 16).
 - [ ] **T8. Verify** (AC 17, 18)
   - [ ] Build, lint, typecheck and all tests pass.
-  - [ ] `grep -rnE "'(kg|lb)'" src --include=*.ts | grep -vE '/tests/|unit-registry.constant'` prints nothing.
-  - [ ] `npm run migration:generate -- src/workout/migrations/check` reports no changes.
-  - [ ] Open `/api/docs`: six query params, the response schema and the `400` envelope are there.
+  - [x] `grep -rnE "'(kg|lb)'" src --include=*.ts | grep -vE '/tests/|unit-registry.constant'` prints nothing.
+  - [x] `npm run migration:generate -- src/workout/migrations/check` reports no changes.
+  - [x] Open `/api/docs`: six query params, the response schema and the `400` envelope are there.
 
 ## Dev Notes
 
@@ -418,12 +418,55 @@ Work can start without answers. Each has a default.
 
 ### Agent Model Used
 
-{{agent_model_name_version}}
+Claude Opus 5.5 (claude-opus-5-5)
 
 ### Debug Log References
+
+- Tests were written first and failed before the code existed.
+- With the Epley `rankBy` changed to `set.weightKg * (1 + set.reps / 30.0)`, only the e1RM tie test failed. Restored afterwards.
+- `npm test`: unit 45/45, e2e 74/75. The failure is `create-workout.e2e-spec.ts` › "reports every invalid field of one request". It also fails on a clean copy of HEAD (3bbd962), so this story did not cause it.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created
+- T1–T7 are done: 13 unit tests and 30 e2e tests for this story pass.
+- T8: build, lint, typecheck, the unit-literal grep, the migration check and the Swagger JSON are all clean. The "all tests pass" box stays open because of the failing existing test above; AC 18 is not met until the author decides how to fix it.
 
 ### File List
+
+- `src/app.module.ts` (modified)
+- `src/unit/constants/unit-registry.constant.ts` (modified)
+- `src/workout/repositories/workout-set.repository.ts` (modified)
+- `src/workout/workout.module.ts` (modified)
+- `src/personal-record/http/controllers/personal-record.controller.ts` (new)
+- `src/personal-record/http/dto/personal-record-comparison-response.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-data-response.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-date-range-response.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-delta-response.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-delta-value-response.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-meta-response.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-query.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-range-response.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-response.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-set-response.dto.ts` (new)
+- `src/personal-record/http/dto/personal-record-value-response.dto.ts` (new)
+- `src/personal-record/http/mappers/personal-record-response.mapper.ts` (new)
+- `src/personal-record/personal-record.module.ts` (new)
+- `src/personal-record/services/personal-record.service.ts` (new)
+- `src/personal-record/tests/personal-record.e2e-spec.ts` (new)
+- `src/personal-record/tests/personal-record.service.spec.ts` (new)
+- `src/personal-record/types/get-personal-records-params.type.ts` (new)
+- `src/personal-record/types/personal-record-comparison.type.ts` (new)
+- `src/personal-record/types/personal-record-delta.type.ts` (new)
+- `src/personal-record/types/personal-record-range.type.ts` (new)
+- `src/personal-record/types/personal-record-result.type.ts` (new)
+- `src/personal-record/types/personal-record-set.type.ts` (new)
+- `src/workout/enums/personal-record-metric.enum.ts` (new)
+- `src/workout/types/personal-record-filter.type.ts` (new)
+- `src/workout/types/personal-record-row.type.ts` (new)
+- `_bmad-output/implementation-artifacts/4-1-personal-records-with-date-range-comparison.md` (modified)
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified)
+
+## Change Log
+
+- 2026-12-02: Implemented the personal-records endpoint (T1–T7). T8 waits on an existing failing test.

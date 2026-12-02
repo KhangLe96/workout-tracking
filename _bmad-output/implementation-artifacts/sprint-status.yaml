@@ -62,7 +62,7 @@ development_status:
 
   # Epic 4: Track Personal Records and Progress
   epic-4: in-progress
-  4-1-personal-records-with-date-range-comparison: ready-for-dev
+  4-1-personal-records-with-date-range-comparison: in-progress
   epic-4-retrospective: optional
 
   # Epic 5: Proven Performance and Submission Package

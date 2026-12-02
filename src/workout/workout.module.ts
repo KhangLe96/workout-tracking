@@ -18,6 +18,7 @@ import { WorkoutService } from '~workout/services/workout.service';
         provideRepository(WorkoutSetRepository, WorkoutSetEntity),
         WorkoutService,
         WorkoutEntryResponseMapper
-    ]
+    ],
+    exports: [WorkoutSetRepository]
 })
 export class WorkoutModule {}
