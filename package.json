@@ -20,7 +20,10 @@
     "benchmark": "node --env-file-if-exists=.env -r ts-node/register -r tsconfig-paths/register src/scripts/benchmark.ts",
     "test:unit": "jest --config jest.json",
     "test:e2e": "jest --config jest-e2e.json --runInBand",
-    "test": "npm run test:unit && npm run test:e2e"
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:cov": "jest --config jest-coverage.json --runInBand",
+    "test:cov:unit": "jest --config jest-coverage.json --projects jest.json --coverageDirectory coverage/unit",
+    "test:cov:e2e": "jest --config jest-coverage.json --projects jest-e2e.json --coverageDirectory coverage/e2e --runInBand"
   },
   "dependencies": {
     "@nestjs/common": "10.0.0",

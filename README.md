@@ -181,6 +181,14 @@ npm run test:e2e
 -   `test:e2e` needs Docker. It starts its own PostgreSQL and removes it afterwards.
 -   `npm test` runs both. GitHub Actions runs all the steps above on every push and pull request.
 
+### Code coverage
+
+| Command                 | Tests          | Needs Docker | Report                     |
+| ----------------------- | -------------- | ------------ | -------------------------- |
+| `npm run test:cov:unit` | unit           | no           | `coverage/unit/index.html` |
+| `npm run test:cov:e2e`  | e2e            | yes          | `coverage/e2e/index.html`  |
+| `npm run test:cov`      | both, combined | yes          | `coverage/all/index.html`  |
+
 ## Trade-offs and what changes at scale
 
 | Topic          | Today                               | Becomes a problem when                                      | Then                                                                                                                                            |

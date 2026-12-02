@@ -1,0 +1,16 @@
+{
+    "rootDir": ".",
+    "projects": ["<rootDir>/jest.json", "<rootDir>/jest-e2e.json"],
+    "testTimeout": 100000,
+    "forceExit": true,
+    "collectCoverage": true,
+    "collectCoverageFrom": [
+        "src/**/*.ts",
+        "!src/**/tests/**",
+        "!src/**/migrations/**",
+        "!src/scripts/**",
+        "!src/main.ts"
+    ],
+    "coverageDirectory": "coverage/all",
+    "coverageReporters": ["text", "html"]
+}

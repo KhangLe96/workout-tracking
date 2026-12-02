@@ -66,6 +66,10 @@ Each step writes a file that gives the next step its context.
 
 Steps 5–8 repeat for each story.
 
+For small changes outside the stories, I used `bmad-quick-dev`. It asks questions, writes a short plan for me to
+approve, builds the change and runs an AI review. I used it to add the
+[code coverage commands](_bmad-output/implementation-artifacts/spec-code-coverage.md).
+
 ### How I prompt
 
 -   **Full context:** The AI works from the PRD, the architecture and a detailed story file
