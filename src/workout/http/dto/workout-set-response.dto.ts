@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SUPPORTED_UNIT_CODES } from '~unit/constants/unit-registry.constant';
 
 export class WorkoutSetResponseDto {
@@ -19,4 +19,13 @@ export class WorkoutSetResponseDto {
 
     @ApiProperty({ description: 'reps × weightKg, rounded to 2 decimals', example: 226.8 })
     volumeKg!: number;
+
+    @ApiPropertyOptional({
+        description: 'weightKg in the requested unit, rounded to 2 decimals; only with ?unit',
+        example: 220.46
+    })
+    displayWeight?: number;
+
+    @ApiPropertyOptional({ enum: [...SUPPORTED_UNIT_CODES], description: 'Only with ?unit' })
+    displayUnit?: string;
 }

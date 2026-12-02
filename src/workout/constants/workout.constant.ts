@@ -5,3 +5,7 @@ export const CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export const MAX_ENTRIES_PER_REQUEST = 50;
 export const MAX_SETS_PER_ENTRY = 20;
+
+export const DEFAULT_HISTORY_LIMIT = 20;
+export const MAX_HISTORY_LIMIT = 100;
+export const MAX_HISTORY_PAGE = 100_000;

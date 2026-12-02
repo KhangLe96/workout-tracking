@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { groupBy, isEmpty } from 'lodash';
+import { groupBy, isEmpty, isNil, toLower, trim } from 'lodash';
 import { DataSource } from 'typeorm';
 import { ExerciseMetadataType } from '~exercise/types/exercise-metadata.type';
 import { normalizeExerciseName } from '~exercise/helpers/exercise-name.helper';
@@ -12,6 +12,8 @@ import { WorkoutEntryEntity } from '~workout/entities/workout-entry.entity';
 import { WorkoutSetEntity } from '~workout/entities/workout-set.entity';
 import { WorkoutEntryRepository } from '~workout/repositories/workout-entry.repository';
 import { WorkoutSetRepository } from '~workout/repositories/workout-set.repository';
+import { GetHistoryParamsType } from '~workout/types/get-history-params.type';
+import { HistoryPageType } from '~workout/types/history-page.type';
 import { LogWorkoutParamsType } from '~workout/types/log-workout-params.type';
 import { WorkoutEntryWithExerciseType } from '~workout/types/workout-entry-with-exercise.type';
 
@@ -124,5 +126,32 @@ export class WorkoutService {
             month: '2-digit',
             day: '2-digit'
         }).format(instant);
+    }
+
+    async getHistory(params: GetHistoryParamsType): Promise<HistoryPageType> {
+        const [entries, total] = await this.workoutEntryRepository.findHistoryPage({
+            userId: params.userId,
+            exerciseName: isNil(params.exercise) ? undefined : normalizeExerciseName(params.exercise),
+            from: params.from,
+            to: params.to,
+            muscleGroup: isNil(params.muscleGroup) ? undefined : toLower(trim(params.muscleGroup)),
+            offset: (params.page - 1) * params.limit,
+            limit: params.limit
+        });
+        if (isEmpty(entries)) {
+            return { entries: [], total };
+        }
+
+        const sets = await this.workoutSetRepository.findByEntryIds(entries.map((entry) => entry.id));
+        const setsByEntryId = groupBy(sets, (set) => set.entryId);
+        const exerciseByName = await this.exerciseService.resolveMetadata(entries.map((entry) => entry.exerciseName));
+
+        return {
+            entries: entries.map((entry) => ({
+                entry: { ...entry, sets: setsByEntryId[entry.id] ?? [] },
+                exercise: exerciseByName.get(entry.exerciseName) as ExerciseMetadataType
+            })),
+            total
+        };
     }
 }

@@ -1,4 +1,4 @@
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { WorkoutSetEntity } from '~workout/entities/workout-set.entity';
 
 export class WorkoutSetRepository extends Repository<WorkoutSetEntity> {
@@ -6,5 +6,9 @@ export class WorkoutSetRepository extends Repository<WorkoutSetEntity> {
     async insertMany(sets: WorkoutSetEntity[]): Promise<WorkoutSetEntity[]> {
         await this.insert(sets);
         return sets;
+    }
+
+    findByEntryIds(entryIds: string[]): Promise<WorkoutSetEntity[]> {
+        return this.find({ where: { entryId: In(entryIds) }, order: { id: 'ASC' } });
     }
 }

@@ -13,6 +13,9 @@ export function validationExceptionFactory(errors: ValidationError[]): DomainExc
     if (!isEmpty(details) && details.every((detail) => detail.code === ErrorCodeEnum.UNSUPPORTED_UNIT)) {
         return new DomainException(ErrorCodeEnum.UNSUPPORTED_UNIT, 'Request contains an unsupported unit.', details);
     }
+    if (!isEmpty(details) && details.every((detail) => detail.code === ErrorCodeEnum.INVALID_DATE_RANGE)) {
+        return new DomainException(ErrorCodeEnum.INVALID_DATE_RANGE, 'Date range is invalid.', details);
+    }
     return new DomainException(ErrorCodeEnum.VALIDATION_ERROR, 'Request validation failed.', details);
 }
 

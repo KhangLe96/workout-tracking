@@ -6,7 +6,6 @@ const HTTP_STATUS_BY_ERROR_CODE: Record<ErrorCodeEnum, HttpStatus> = {
     [ErrorCodeEnum.VALIDATION_ERROR]: HttpStatus.BAD_REQUEST,
     [ErrorCodeEnum.UNSUPPORTED_UNIT]: HttpStatus.BAD_REQUEST,
     [ErrorCodeEnum.INVALID_DATE_RANGE]: HttpStatus.BAD_REQUEST,
-    [ErrorCodeEnum.INVALID_CURSOR]: HttpStatus.BAD_REQUEST,
     [ErrorCodeEnum.CORS_ORIGIN_NOT_ALLOWED]: HttpStatus.FORBIDDEN,
     [ErrorCodeEnum.NOT_FOUND]: HttpStatus.NOT_FOUND,
     [ErrorCodeEnum.PAYLOAD_TOO_LARGE]: HttpStatus.PAYLOAD_TOO_LARGE,
