@@ -487,7 +487,7 @@ workout-logging/
 ├── AI_WORKFLOW.md                     # tools, corrections, rejections, prompting strategy
 ├── CLAUDE.md
 ├── package.json                       # scripts: build, start, start:dev, start:prod, lint, typecheck, test, test:unit, test:e2e,
-│                                      #          migration:generate, migration:run, seed:exercises; seed:perf and benchmark (Story 5.1, not built yet)
+│                                      #          migration:generate, migration:run, seed:exercises, seed:perf, benchmark
 ├── package-lock.json
 ├── nest-cli.json                      # keeps be-test's **/*.json asset rule
 ├── tsconfig.json                      # strict, ~* → src/*
@@ -658,8 +658,8 @@ workout-logging/
     │
     └── scripts/
         ├── seed-exercises.ts                        # seedExercises(): inserts the catalog only into an empty DB; bootstrap() under require.main
-        ├── seed-perf.ts                             # (Story 5.1, not built yet) app context → ≥50k entries for one user + background users
-        ├── benchmark.ts                             # (Story 5.1, not built yet) fetch-based p50/p95 per scenario → Markdown table
+        ├── seed-perf.ts                             # app context → ≥50k entries for one user + background users
+        ├── benchmark.ts                             # fetch-based p50/p95 per scenario → Markdown table
         ├── data/
         │   ├── muscle-groups.json                   # initial muscle-group codes
         │   └── exercises.json                       # initial exercises → muscle-group codes

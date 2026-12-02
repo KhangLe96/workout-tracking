@@ -66,7 +66,7 @@ development_status:
   epic-4-retrospective: optional
 
   # Epic 5: Proven Performance and Submission Package
-  epic-5: backlog
-  5-1-performance-dataset-and-reproducible-benchmark: backlog
+  epic-5: in-progress
+  5-1-performance-dataset-and-reproducible-benchmark: review
   5-2-readme-and-ai-workflow-documentation: backlog
   epic-5-retrospective: optional
