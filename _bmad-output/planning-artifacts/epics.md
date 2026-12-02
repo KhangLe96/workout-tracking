@@ -28,8 +28,8 @@ FR3: API consumer can specify, per entry, a workout date that overrides the requ
 FR4: System stores each set's original weight and unit exactly as submitted, alongside a weight normalized to kilograms.
 FR5: System persists a bulk request atomically — either all entries in the request are stored or none are.
 FR6: API consumer receives the stored entries in the response, including identifiers, original values, and normalized values.
-FR7: System accepts logged exercise names that are not present in exercise metadata, storing them without muscle-group association.
-FR8: System associates a logged entry with known exercise metadata by case- and whitespace-insensitive name matching.
+FR7: System rejects logged exercise names that are not present in the exercise catalog with a field-level validation error, so every stored entry references a catalog exercise.
+FR8: System associates a logged entry with exercise metadata by trimmed, case-insensitive name matching (inner whitespace is significant).
 FR9: System correctly stores entries when the same user logs the same exercise concurrently, without losing or corrupting any submitted set.
 
 **Workout History**
@@ -40,9 +40,9 @@ FR12: API consumer can filter workout history by an inclusive date range.
 FR13: API consumer can filter workout history by muscle group, returning only entries whose exercise is mapped to that muscle group.
 FR14: API consumer can combine exercise-name, date-range, and muscle-group filters in one request.
 FR15: API consumer can request that all weights in the response be expressed in a specified supported unit; when none is specified, each set is returned in its original unit.
-FR16: API consumer can page through workout history using a continuation token, with a configurable page size up to a defined maximum.
+FR16: API consumer can page through workout history by page number, with a configurable page size up to a defined maximum, and sees the total number of matching entries.
 FR17: System returns workout history in a stable, deterministic order (most recent first).
-FR18: System returns an empty result with an explanatory message — not an error — when no entries match the filters.
+FR18: System returns an empty result (`200`, `data: []`, `total: 0`) — not an error — when no entries match the filters.
 
 **Personal Records**
 
@@ -71,7 +71,7 @@ FR34: System rejects requests with unsupported weight units, identifying the off
 FR35: System rejects requests with missing or malformed fields — including null or invalid dates, negative weight, non-positive or non-integer reps, empty sets arrays, and empty entries arrays — identifying each offending field.
 FR36: System rejects date ranges where the start is after the end.
 FR37: System rejects bulk requests that exceed defined size limits (entries per request, sets per entry).
-FR38: System rejects invalid or tampered pagination tokens.
+FR38: System rejects out-of-range pagination parameters (page number or page size).
 FR39: System returns all errors in a single consistent structure containing a machine-readable code, a human-readable message, per-field details where applicable, and a request identifier.
 FR40: System never exposes internal error details (e.g., stack traces, SQL) in error responses.
 
@@ -110,7 +110,7 @@ NFR6: Performance results are reproducible via a committed seed + benchmark scri
 **Scalability (Data Volume)**
 
 NFR7: The system supports ≥ 50,000 entries per user and ≥ 1,000,000 total entries without schema or query changes while meeting NFR1–NFR3.
-NFR8: The API is stateless; multiple instances can run behind a load balancer without shared in-process state. Pagination tokens remain valid across instances.
+NFR8: The API is stateless; multiple instances can run behind a load balancer without shared in-process state. Pagination holds no server-side state, so any instance can serve any page.
 
 **Reliability & Data Integrity**
 
@@ -158,9 +158,9 @@ NFR28: The full test suite runs with a single command and is deterministic (no r
 
 **Cross-cutting platform (before any endpoint)**
 
-- Environment config via `@nestjs/config` with a class-validator `EnvironmentVariables` class; invalid config fails startup. Vars: `PORT`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `WORKOUT_DB_SCHEMA`, `LOG_LEVEL`, `BODY_LIMIT`, `CURSOR_SECRET`, `THROTTLE_TTL`, `THROTTLE_LIMIT`, `WHITELIST_DOMAINS`. Access via `ConfigService<EnvironmentVariables, true>`; `process.env` only in config validation, data-source options and migration `schema` constants.
+- Environment config via `@nestjs/config` with a class-validator `EnvironmentVariables` class; invalid config fails startup. Vars: `PORT`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `WORKOUT_DB_SCHEMA`, `LOG_LEVEL`, `BODY_LIMIT`, `THROTTLE_TTL`, `THROTTLE_LIMIT`, `WHITELIST_DOMAINS`. Access via `ConfigService<EnvironmentVariables, true>`; `process.env` only in config validation, data-source options and migration `schema` constants.
 - Structured logging with `nest-winston` (be-test's logger config, JSON console): a first-position middleware takes the request ID from incoming `x-request-id` or `randomUUID()`, echoes it in the response header and logs one line per request with `userId` (from `req.params`, fallback URL regex); bodies and headers not logged; human-readable format in development only; no `console.*`.
-- Error contract: `ErrorCodeEnum` (`VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `INVALID_CURSOR`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`), `DomainException`, one global `AllExceptionsFilter` producing `{ error: { code, message, details[], requestId } }`. Non-domain mapping: 400 (incl. malformed JSON) → `VALIDATION_ERROR`, CORS 403 → `CORS_ORIGIN_NOT_ALLOWED`, 404 → `NOT_FOUND`, 413 → `PAYLOAD_TOO_LARGE`, 429 → `RATE_LIMITED`, other → `500 INTERNAL_ERROR`; 5xx logged once with stack.
+- Error contract: `ErrorCodeEnum` (`VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`), `DomainException`, one global `AllExceptionsFilter` producing `{ error: { code, message, details[], requestId } }`. Non-domain mapping: 400 (incl. malformed JSON) → `VALIDATION_ERROR`, CORS 403 → `CORS_ORIGIN_NOT_ALLOWED`, 404 → `NOT_FOUND`, 413 → `PAYLOAD_TOO_LARGE`, 429 → `RATE_LIMITED`, other → `500 INTERNAL_ERROR`; 5xx logged once with stack.
 - Validation `exceptionFactory` flattens nested errors into field paths (`entries[1].sets[0].unit`), each detail `{ field, issue, code }`; top-level `UNSUPPORTED_UNIT` only when every detail is an unsupported unit; `ArrayMaxSize` breaches → `413 PAYLOAD_TOO_LARGE`.
 - Throttler (ported from be-test): `ThrottlerModule` + global `ThrottlerGuard`, `THROTTLE_TTL` (ms) / `THROTTLE_LIMIT`; `/health` uses `@SkipThrottle()`; in-memory storage (per-instance, documented); e2e harness raises the limit except in its dedicated 429 test.
 - CORS whitelist (ported from be-test): `WHITELIST_DOMAINS` (comma-separated, `*` wildcard) → regex list via `convertToRegexWhiteList`; requests without `Origin` allowed; rejected → `403 CORS_ORIGIN_NOT_ALLOWED`.
@@ -185,21 +185,21 @@ NFR28: The full test suite runs with a single command and is deterministic (no r
 - UUID v7 PKs via PG 18 `uuidv7()`; `userId` is a `uuid` column validated with `IsUUID()`.
 - Weight: `weight numeric(10,3)` + `unit varchar` as submitted, `weightKg numeric(12,6)`; `unit` is varchar, not a PG enum. Shared `NumericColumnTransformer` for all numeric columns.
 - Dates: `workoutDate date` (user's local day, kept as `YYYY-MM-DD` string, never `new Date()`); `performedAt timestamptz` when a timestamp is supplied; `timezone varchar` nullable; `createdAt timestamptz`. Date rule: `YYYY-MM-DD` stored as-is; timestamp+offset → local date in `timezone` if given, else in the supplied offset; native `Intl` for IANA validation/conversion, no date library.
-- Exercise identity: `exerciseName` verbatim + `exerciseKey` (lowercase, trim, collapse whitespace) via the single `normalizeExerciseName()` helper, shared by logging, PR lookup, history filter and seed. Metadata joined on `exerciseKey = exercise.normalizedName`, no FK (mapping changes apply retroactively; unknown exercises still logged).
-- Indexes: `workout_entry (userId, workoutDate DESC, id DESC)`; `workout_entry (userId, exerciseKey, workoutDate)`; `workout_set (entryId)`; unique `exercise (normalizedName)`; unique `muscle_group (code)`.
+- Exercise identity: `workout_entry.exerciseName` stores the normalized name (trim, lowercase; inner whitespace kept) via the single `normalizeExerciseName()` helper, shared by logging, PR lookup, history filter and seed. It is an FK to `exercise.normalizedName` (`FK_workout_entry_exerciseName`); unknown exercises are rejected with `400`, and a catalog exercise with workouts cannot be deleted.
+- Indexes: `workout_entry (userId, workoutDate DESC, id DESC)`; `workout_entry (userId, exerciseName, workoutDate)`; `workout_set (entryId)`; unique `exercise (normalizedName)`; unique `muscle_group (code)`.
 - Concurrency: insert-only writes, one transaction per bulk request (service-owned via `dataSource.transaction` + `manager.withRepository`), no locks; verified by a ≥ 10-parallel-request e2e test.
 - Unit registry: `UNIT_REGISTRY { kg: 1, lb: 0.45359237 }` is the sole definition; `UnitConversionService` (toKg, fromKg, isSupported, supportedCodes) and `@IsSupportedUnit()` drive validation, conversion, Swagger enums and error messages. No `'kg' | 'lb'` literals elsewhere.
 - Exercise catalog owned by the database: `seed:exercises` (`src/scripts/seed-exercises.ts`) inserts it from `src/scripts/data/muscle-groups.json` and `src/scripts/data/exercises.json` only into an empty catalog (otherwise it logs `seed skipped`), so a future admin API/UI can manage it. All seeding code and data live in `src/scripts/`; the JSON is imported directly.
-- History: filters `exercise` (normalized then LIKE-escaped, `ILIKE '%…%'`), `from`/`to` inclusive, `muscleGroup` (lowercased/trimmed; unknown → empty result + message), `unit`, `limit` (default 20, max 100), `cursor`. Keyset pagination on `(workoutDate DESC, id DESC)`, fetch `limit + 1` for `hasMore`; cursor = base64url JSON `{ d, id }` + HMAC-SHA256 with `CURSOR_SECRET`; tamper/malformed → `INVALID_CURSOR`; cursor encodes position only (not bound to filters, documented).
+- History: filters `exercise` (normalized then LIKE-escaped, `ILIKE '%…%'`), `from`/`to` inclusive, `muscleGroup` (lowercased/trimmed; unknown → empty result), `unit`, `page` (1-based, default 1, max 100,000), `limit` (default 20, max 100). OFFSET pagination ordered by `(workoutDate DESC, id DESC)` with `OFFSET (page − 1) × limit`, plus a `COUNT` query for `total`; `totalPages = ceil(total / limit)`, `hasMore = page < totalPages`. Pages can shift if entries are written while a client pages (documented trade-off).
 - PRs: one SQL query per range in `WorkoutSetRepository.findPersonalRecordRows`, top row per metric ordered by metric DESC, `workoutDate` ASC, `id` ASC; Epley = `weightKg * (1 + reps / 30.0)`. Comparison shape `{ range: { from, to }, records, delta }`; `delta[metric] = { absolute, percentage }` in response unit, 2 dp; `percentage` null when compare value is null or 0; `absolute` null when either side null; `comparison` absent without compare params; `compareFrom`/`compareTo` must come together (`VALIDATION_ERROR`); `from > to` → `INVALID_DATE_RANGE` via class-level validators.
-- Response shapes: `POST` → `201 { data: Entry[] }`; history → `{ data, pagination: { nextCursor, limit, hasMore }, meta: { unit, message? } }`; PRs → `{ data: { current, comparison? }, meta: { unit, message? } }`. Nullable fields always present as `null`; dates `YYYY-MM-DD`; instants ISO-8601 UTC; weights rounded to 2 dp only in response mappers.
+- Response shapes: `POST` → `201 { data: Entry[] }`; history → `{ data, pagination: { page, limit, total, totalPages, hasMore } }` (no `meta`); PRs → `{ data: { current, comparison? }, meta: { unit, message? } }`. Nullable fields always present as `null`; dates `YYYY-MM-DD`; instants ISO-8601 UTC; weights rounded to 2 dp only in response mappers.
 - Layering: controllers (routing, Swagger, DTO binding, mapper) → services (business rules, kg only, transactions; no SQL/QueryBuilder/`process.env`) → repositories (extend `Repository<Entity>` with the native constructor, registered via `provideRepository(...)`, own entity only, QueryBuilder only here, never inject other repositories). `WorkoutModule` exports only `WorkoutSetRepository`; module graph acyclic.
 - Module build order: platform → Docker/DB/test harness/CI → units → exercise metadata → workout logging → history → personal records → perf seed + benchmark + concurrency test + README/AI_WORKFLOW.md.
 
 **Scripts & deliverables**
 
 - `seed:perf` (≥ 50k entries for one user + background users) and `benchmark` (dependency-free, `fetch`, p50/p95 via `performance.now()`, prints a Markdown table) in `src/scripts/`.
-- README: Mermaid architecture diagram, setup, API docs + error table, schema & indexing rationale, timezone strategy, trade-offs at scale (auth, Redis throttler, `pg_trgm`, PR caching, idempotency, migration job, filter-bound cursors), benchmark table, new-unit demonstration.
+- README: Mermaid architecture diagram, setup, API docs + error table, schema & indexing rationale, timezone strategy, trade-offs at scale (auth, Redis throttler, `pg_trgm`, PR caching, idempotency, migration job, keyset pagination if deep pages degrade), benchmark table, new-unit demonstration.
 - AI_WORKFLOW.md per the brief; iterative, meaningful commits.
 
 ### UX Design Requirements
@@ -214,8 +214,8 @@ FR3: Epic 2 - Per-entry date override
 FR4: Epic 2 - Store original weight/unit + normalized kg
 FR5: Epic 2 - Atomic bulk persistence
 FR6: Epic 2 - Return stored entries with ids, original + normalized values
-FR7: Epic 2 - Accept exercises unknown to metadata
-FR8: Epic 2 - Case/whitespace-insensitive metadata matching
+FR7: Epic 2 - Reject exercises unknown to the catalog
+FR8: Epic 2 - Trimmed, case-insensitive metadata matching
 FR9: Epic 2 - Concurrency-safe writes for same user + exercise
 FR10: Epic 3 - Retrieve a user's workout entries
 FR11: Epic 3 - Partial, case-insensitive exercise-name filter
@@ -223,9 +223,9 @@ FR12: Epic 3 - Inclusive date-range filter
 FR13: Epic 3 - Muscle-group filter
 FR14: Epic 3 - Combinable filters
 FR15: Epic 3 - Response unit conversion (default: original unit)
-FR16: Epic 3 - Cursor pagination with bounded page size
+FR16: Epic 3 - Page-number pagination with bounded page size and total
 FR17: Epic 3 - Deterministic newest-first ordering
-FR18: Epic 3 - Empty result with message, not error
+FR18: Epic 3 - Empty result (total 0), not error
 FR19: Epic 4 - Retrieve PRs for an exercise
 FR20: Epic 4 - Max weight PR
 FR21: Epic 4 - Max volume set PR
@@ -245,7 +245,7 @@ FR34: Epic 2 - Reject unsupported units with field + supported list
 FR35: Epic 2 - Reject missing/malformed fields with field paths
 FR36: Epic 3 - Reject start-after-end date ranges (reused in Epic 4)
 FR37: Epic 2 - Reject oversized bulk requests
-FR38: Epic 3 - Reject invalid/tampered cursors
+FR38: Epic 3 - Reject out-of-range page/limit
 FR39: Epic 1 - Single consistent error envelope
 FR40: Epic 1 - No internal details in error responses
 FR41: Epic 2 - Local date + IANA tz or ISO timestamp with offset
@@ -272,7 +272,7 @@ A client app can log a full session — several exercises, sets in kg or lb — 
 **FRs covered:** FR1, FR2, FR3, FR4, FR5, FR6, FR7, FR8, FR9, FR30, FR31, FR32, FR33, FR34, FR35, FR37, FR41, FR42, FR43, FR49 (exercise seed)
 
 ### Epic 3: Browse and Filter Workout History
-A coach can search a client's history by partial exercise name, date range and muscle group (combinable), in a chosen unit, newest first, with tamper-proof cursor pagination that stays fast at any depth; empty results return a message, not an error.
+A coach can search a client's history by partial exercise name, date range and muscle group (combinable), in a chosen unit, newest first, with numbered pages and a total count; empty results are not an error.
 **FRs covered:** FR10, FR11, FR12, FR13, FR14, FR15, FR16, FR17, FR18, FR36, FR38
 
 ### Epic 4: Track Personal Records and Progress
@@ -326,7 +326,7 @@ So that every later story builds on one consistent, observable, protected founda
 
 *Error envelope*
 
-**Given** `ErrorCodeEnum` (`VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `INVALID_CURSOR`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`), `DomainException(code, message, details?)` and a global `AllExceptionsFilter`
+**Given** `ErrorCodeEnum` (`VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`), `DomainException(code, message, details?)` and a global `AllExceptionsFilter`
 **When** any error reaches the filter
 **Then** the body is `{ error: { code, message, details, requestId } }`, `details` is `[]` when empty, each detail is `{ field, issue, code }`, and `requestId` equals the `x-request-id` header (FR39)
 **And** non-domain errors map as: `400` (incl. malformed JSON) → `VALIDATION_ERROR`, unknown route → `404 NOT_FOUND`, body over `BODY_LIMIT` (default `1mb`) → `413 PAYLOAD_TOO_LARGE` (NFR16), other exposed client errors from the body parser (e.g. 415 unsupported encoding/charset) → `400 VALIDATION_ERROR`, anything else → `500 INTERNAL_ERROR`
@@ -430,8 +430,8 @@ So that I can add a unit or change a mapping without touching business logic.
 *Exercise metadata*
 
 **Given** `normalizeExerciseName()` in `src/exercise/helpers/exercise-name.helper.ts`
-**When** it normalizes `"  Bench   PRESS "`
-**Then** it returns `"bench press"` (lowercase, trimmed, internal whitespace collapsed) and is unit-tested (FR8)
+**When** it normalizes `"  Bench PRESS "`
+**Then** it returns `"bench press"` (lowercase, trimmed; inner whitespace kept, so `"bench  press"` stays distinct) and is unit-tested (FR8)
 
 **Given** `ExerciseEntity` (`id`, `name`, `normalizedName` with `UQ_exercise_normalizedName`), `MuscleGroupEntity` (`id`, `code` with `UQ_muscle_group_code`) and `ExerciseMuscleGroupEntity` (`exerciseId`, `muscleGroupId`, FKs to both)
 **When** the migration is generated into `src/exercise/migrations/` with a kebab-case file name
@@ -461,7 +461,7 @@ So that the whole session is stored correctly on my local workout day, or reject
 
 **Given** `POST /api/v1/users/:userId/workouts` with body `{ date, timezone?, entries: [{ exerciseName, date?, sets: [{ reps, weight, unit }] }] }`
 **When** the payload is valid
-**Then** the response is `201 { data: Entry[] }` in request order, where each entry has `id`, `userId`, `date` (YYYY-MM-DD), `exerciseName` (as submitted), `exercise` (`{ name, muscleGroups }` or `null`), `sets[]` (`reps`, `weight`, `unit` as submitted plus `weightKg` and `volumeKg`, rounded to 2 dp) and `createdAt` in ISO UTC (FR1, FR2, FR6)
+**Then** the response is `201 { data: Entry[] }` in request order, where each entry has `id`, `userId`, `date` (YYYY-MM-DD), `exerciseName` (normalized: trimmed, lower-cased), `exercise` (`{ name, muscleGroups }`, always present), `sets[]` (`reps`, `weight`, `unit` as submitted plus `weightKg` and `volumeKg`, rounded to 2 dp) and `createdAt` in ISO UTC (FR1, FR2, FR6)
 **And** each entry's `date` overrides the request-level `date` when present (FR3)
 
 **Given** invalid input
@@ -485,20 +485,20 @@ So that the whole session is stored correctly on my local workout day, or reject
 
 *Storage*
 
-**Given** `WorkoutEntryEntity` (`id` uuidv7, `userId` uuid, `exerciseName`, `exerciseKey`, `workoutDate date`, `performedAt timestamptz` nullable, `timezone` nullable, `createdAt`) and `WorkoutSetEntity` (`id` uuidv7, `entryId` FK, `reps`, `weight numeric(10,3)`, `unit varchar`, `weightKg numeric(12,6)`) using the shared `NumericColumnTransformer`
+**Given** `WorkoutEntryEntity` (`id` uuidv7, `userId` uuid, `exerciseName` FK → `exercise.normalizedName`, `workoutDate date`, `performedAt timestamptz` nullable, `timezone` nullable, `createdAt`) and `WorkoutSetEntity` (`id` uuidv7, `entryId` FK, `reps`, `weight numeric(10,3)`, `unit varchar`, `weightKg numeric(12,6)`) using the shared `NumericColumnTransformer`
 **When** the migration is generated into `src/workout/migrations/`
-**Then** it creates the indexes `IDX_workout_entry_userId_workoutDate_id` (`userId, workoutDate DESC, id DESC`), `(userId, exerciseKey, workoutDate)` and `workout_set (entryId)`, with the CLAUDE.md post-generation edits
+**Then** it creates the indexes `IDX_workout_entry_userId_workoutDate_id` (`userId, workoutDate DESC, id DESC`), `(userId, exerciseName, workoutDate)` and `workout_set (entryId)`, plus `FK_workout_entry_exerciseName`, with the CLAUDE.md post-generation edits
 
 **Given** a set logged as `100 lb`
 **When** it is stored
 **Then** `weight = 100` and `unit = 'lb'` are kept verbatim and `weightKg = 45.359237` (FR4, NFR11, NFR12)
-**And** `exerciseKey = normalizeExerciseName(exerciseName)`
+**And** the stored `exerciseName = normalizeExerciseName(submitted exerciseName)`
 
 *Metadata, atomicity and concurrency*
 
-**Given** an exercise name that matches seeded metadata case- and whitespace-insensitively (e.g. `" bench  press"`)
+**Given** an exercise name that matches a catalog exercise after trimming and lower-casing (e.g. `" Bench PRESS "`)
 **When** it is logged
-**Then** the response `exercise` contains the mapped muscle groups (FR8); an unknown name is stored with `exercise: null` (FR7)
+**Then** the response `exercise` contains the catalog name and mapped muscle groups (FR8); a name not in the catalog (e.g. `"Mystery Lift"`, or `"bench  press"` with a double space) returns `400 VALIDATION_ERROR` at `entries[i].exerciseName` and nothing is stored (FR7)
 
 **Given** `WorkoutService.logWorkout`, which opens one `dataSource.transaction`, uses only `manager.withRepository`-bound repositories, and contains no HTTP types, SQL or `QueryBuilder` (NFR21)
 **When** any insert in the request fails
@@ -514,7 +514,7 @@ So that the whole session is stored correctly on my local workout day, or reject
 
 ## Epic 3: Browse and Filter Workout History
 
-A coach can search a client's history by partial exercise name, date range and muscle group (combinable), in a chosen unit, newest first, with tamper-proof cursor pagination that stays fast at any depth; empty results return a message, not an error.
+A coach can search a client's history by partial exercise name, date range and muscle group (combinable), in a chosen unit, newest first, with numbered pages and a total count; empty results are not an error.
 
 ### Story 3.1: Filtered, paginated workout history in any unit
 
@@ -526,17 +526,17 @@ So that I can find the relevant sessions quickly even in a history of 50,000+ en
 
 *Endpoint and response*
 
-**Given** `GET /api/v1/users/:userId/workouts` with optional query params `exercise`, `from`, `to`, `muscleGroup`, `unit`, `limit`, `cursor`
+**Given** `GET /api/v1/users/:userId/workouts` with optional query params `exercise`, `from`, `to`, `muscleGroup`, `unit`, `page`, `limit`
 **When** the user has entries
-**Then** the response is `200 { data, pagination: { nextCursor, limit, hasMore }, meta: { unit } }` containing only that user's entries (FR10)
-**And** each entry has the same shape as the `POST` response (`id`, `userId`, `date`, `exerciseName`, `exercise` or `null`, `sets[]`, `createdAt`), with sets loaded through `WorkoutSetRepository.findByEntryIds` and metadata through `ExerciseService.resolveMetadata`
+**Then** the response is `200 { data, pagination: { page, limit, total, totalPages, hasMore } }` containing only that user's entries (FR10)
+**And** each entry has the same shape as the `POST` response (`id`, `userId`, `date`, `exerciseName`, `exercise`, `sets[]`, `createdAt`), with sets loaded through `WorkoutSetRepository.findByEntryIds` and metadata through `ExerciseService.resolveMetadata`
 **And** entries are ordered `workoutDate DESC, id DESC` (FR17)
 
 *Filters*
 
 **Given** `exercise=press`
 **When** the history is queried
-**Then** entries whose `exerciseKey` contains `press` case-insensitively are returned, e.g. "Overhead Press", "Dumbbell Shoulder Press", "Push Press" (FR11)
+**Then** entries whose `exerciseName` contains `press` case-insensitively are returned, e.g. "Overhead Press", "Dumbbell Shoulder Press", "Push Press" (FR11)
 **And** the input goes through `normalizeExerciseName()` and then LIKE-escaping, so `%`, `_` and `\` are matched literally and cannot change the query (NFR15), which a test asserts
 
 **Given** `from` and/or `to` (`YYYY-MM-DD`)
@@ -546,8 +546,8 @@ So that I can find the relevant sessions quickly even in a history of 50,000+ en
 
 **Given** `muscleGroup=shoulders` (lowercased and trimmed)
 **When** the history is queried
-**Then** only entries whose `exerciseKey` maps to that muscle group via `exercise.normalizedName` are returned; unmapped exercises are excluded here but still appear in unfiltered history (FR13)
-**And** an unknown muscle group returns an empty result with a message, not an error
+**Then** only entries whose `exerciseName` maps to that muscle group via `exercise.normalizedName` are returned; exercises not mapped to it are excluded here but still appear in unfiltered history (FR13)
+**And** an unknown muscle group returns an empty result, not an error
 
 **Given** `exercise`, `from`/`to` and `muscleGroup` together
 **When** the history is queried
@@ -557,39 +557,38 @@ So that I can find the relevant sessions quickly even in a history of 50,000+ en
 
 **Given** `unit=lb`
 **When** the history is queried
-**Then** every set also includes `displayWeight` (converted from `weightKg` by `UnitConversionService` in `WorkoutEntryResponseMapper`, rounded to 2 dp) and `displayUnit: "lb"`, and `meta.unit` is `"lb"` (FR15)
-**And** without `unit`, sets are returned in their original unit with no display fields, and `meta.unit` is `null`
+**Then** every set also includes `displayWeight` (converted from `weightKg` by `UnitConversionService` in `WorkoutEntryResponseMapper`, rounded to 2 dp) and `displayUnit: "lb"` (FR15)
+**And** without `unit`, sets are returned in their original unit with no display fields
 **And** an unregistered `unit` returns `400 UNSUPPORTED_UNIT`
 
 *Pagination*
 
-**Given** `limit` (default 20, minimum 1, maximum 100; outside that range → `400 VALIDATION_ERROR`)
+**Given** `page` (default 1, integer 1–100,000) and `limit` (default 20, integer 1–100); anything else → `400 VALIDATION_ERROR` (FR38)
 **When** a page is fetched
-**Then** the repository applies keyset pagination on `(workoutDate, id)`, fetching `limit + 1` rows to set `hasMore` (FR16)
-**And** `nextCursor` is a base64url `{ d, id }` signed with HMAC-SHA256 using `CURSOR_SECRET` when `hasMore` is true, and `null` otherwise
+**Then** the repository applies `OFFSET (page − 1) × limit` `LIMIT limit` and counts all matching entries for `total` (FR16)
+**And** `pagination` is `{ page, limit, total, totalPages: ceil(total / limit), hasMore: page < totalPages }`
 
-**Given** a sequence of pages fetched by following `nextCursor`, including several entries on the same `workoutDate`
+**Given** pages 1…N fetched while no entries are written, including several entries on the same `workoutDate`
 **When** all pages are collected
 **Then** every matching entry appears exactly once, in order, with none skipped or duplicated
 
-**Given** a cursor that is malformed, has a bad signature or was edited
-**When** it is used
-**Then** the response is `400 INVALID_CURSOR` (FR38)
-**And** `history-cursor.service.spec.ts` unit-tests encoding, decoding, tampering and malformed input
-**And** because the cursor holds no server-side state, it stays valid across API instances that share `CURSOR_SECRET` (NFR8)
+**Given** a `page` past the last page
+**When** it is fetched
+**Then** the response is `200` with `data: []`, the real `total` and `hasMore: false`
+**And** because pagination holds no server-side state, any API instance can serve any page (NFR8)
 
 *Empty results*
 
 **Given** filters that match no entries, or a user with no entries
 **When** the history is queried
-**Then** the response is `200` with `data: []`, `pagination.hasMore: false`, `nextCursor: null` and a `meta.message` explaining that no entries matched (FR18)
+**Then** the response is `200` with `data: []`, `pagination: { total: 0, totalPages: 0, hasMore: false }` (FR18)
 
 *Documentation and tests*
 
 **Given** the Swagger document
 **When** `/api/docs` is opened
-**Then** the endpoint documents its query parameters, the response schema and the `400` error envelope (`VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `INVALID_CURSOR`)
-**And** `workout-history.e2e-spec.ts` covers each filter, combined filters, unit conversion, a full multi-page walk, the empty result and every error code above
+**Then** the endpoint documents its query parameters, the response schema and the `400` error envelope (`VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`)
+**And** `workout-history.e2e-spec.ts` covers each filter, combined filters, unit conversion, a full multi-page walk, a page past the end, the empty result and every error code above
 
 ## Epic 4: Track Personal Records and Progress
 
@@ -608,12 +607,12 @@ So that I have objective evidence of whether the program is working.
 **Given** `GET /api/v1/users/:userId/personal-records` with query params `exercise` (required), `unit`, `from`, `to`, `compareFrom` and `compareTo` (all optional)
 **When** the user has entries for the exercise
 **Then** the response is `200 { data: { current: { range: { from, to }, records }, comparison? }, meta: { unit, message? } }`, where `records` has `maxWeight`, `maxVolume` and `bestEstimated1RM`, each `{ value, unit, reps, weight, date, entryId }` or `null` (FR19, FR23)
-**And** `exercise` is matched exactly after `normalizeExerciseName()` against `exerciseKey`, so `" Bench  PRESS"` finds "Bench Press"; a missing `exercise` returns `400 VALIDATION_ERROR`
+**And** `exercise` is matched exactly after `normalizeExerciseName()` against `exerciseName`, so `" Bench PRESS "` finds "Bench Press"; a missing `exercise` returns `400 VALIDATION_ERROR`
 **And** `PersonalRecordModule` imports `WorkoutModule` (for the exported `WorkoutSetRepository`), `UnitModule` and `ExerciseModule`, with no circular imports
 
 *Calculation*
 
-**Given** `WorkoutSetRepository.findPersonalRecordRows`, which runs one SQL query per range over `workout_entry ⋈ workout_set` filtered by `(userId, exerciseKey, workoutDate range)`
+**Given** `WorkoutSetRepository.findPersonalRecordRows`, which runs one SQL query per range over `workout_entry ⋈ workout_set` filtered by `(userId, exerciseName, workoutDate range)`
 **When** records are computed
 **Then** the database returns the single top set for each metric: `maxWeight` by `weightKg` (FR20), `maxVolume` by `reps × weightKg` (FR21), and `bestEstimated1RM` by `weightKg × (1 + reps / 30.0)` (FR22)
 **And** ties are broken by `workoutDate ASC, id ASC`, so the earliest achievement wins (FR25)
@@ -690,7 +689,7 @@ So that I can verify the latency targets myself instead of taking them on trust.
   - history first page with no filter
   - history with each filter, and with all filters combined
   - history with `limit=100`
-  - a deep history page reached by following cursors
+  - a deep history page (the last page at 50k entries, via `page`), with and without filters
   - PRs for a single range
   - PRs with a two-range comparison
   - one bulk `POST` of 50 entries × 20 sets
@@ -722,12 +721,12 @@ So that I can map every evaluation criterion to concrete evidence in the reposit
   - **Setup:** `docker compose up`, local development, and a table of every env variable
   - **API documentation:** each endpoint with example requests and responses, the pagination contract, the full error-code table, and a link to `/api/docs`
   - **Technology choices:** justification for NestJS and PostgreSQL
-  - **Database schema:** tables, the normalization approach (original + kg), each index and the query it serves, and the exercise ↔ metadata join with no FK
+  - **Database schema:** tables, the normalization approach (original + kg), each index and the query it serves, and the exercise ↔ metadata FK on the normalized name
   - **Timezone strategy:** local `workoutDate` plus UTC `performedAt`, and its trade-offs
   - **Concurrency strategy:** insert-only writes, one transaction per request
   - **Extensibility:** the diff for adding `stone` (registry entry plus tests) and how to change a muscle-group mapping
   - **Testing:** the test commands and what each suite covers
-  - **Trade-offs and what changes at scale:** auth, Redis-backed throttling, `pg_trgm`, precomputed PRs or caching, idempotency keys, a separate migration job, filter-bound cursors, per-instance rate limits
+  - **Trade-offs and what changes at scale:** auth, Redis-backed throttling, `pg_trgm`, precomputed PRs or caching, idempotency keys, a separate migration job, keyset pagination if deep OFFSET pages degrade, per-instance rate limits
 **And** every command in the README works on a fresh clone
 
 *AI_WORKFLOW.md (FR51)*

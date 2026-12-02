@@ -14,7 +14,7 @@ so that the whole session is stored correctly on my local workout day, or reject
 
 *Endpoint and validation*
 
-1. **Given** `POST /api/v1/users/:userId/workouts` with body `{ date?, timezone?, entries: [{ exerciseName, date?, sets: [{ reps, weight, unit }] }] }`, **when** the payload is valid, **then** the response is `201 { data: Entry[] }` in request order. Each entry has `id`, `userId`, `date` (`YYYY-MM-DD`), `exerciseName` (as submitted), `exercise` (`{ name, muscleGroups }` or `null`), `sets[]` and `createdAt` (ISO-8601 UTC). Each set has `id`, `reps`, `weight` and `unit` as submitted, plus `weightKg` and `volumeKg` (`reps × weightKg`), both rounded to 2 dp. Sets are in request order (FR1, FR2, FR6).
+1. **Given** `POST /api/v1/users/:userId/workouts` with body `{ date?, timezone?, entries: [{ exerciseName, date?, sets: [{ reps, weight, unit }] }] }`, **when** the payload is valid, **then** the response is `201 { data: Entry[] }` in request order. Each entry has `id`, `userId`, `date` (`YYYY-MM-DD`), `exerciseName` ~~(as submitted)~~ *(changed in review)* (normalized: trimmed, lower-cased), `exercise` (`{ name, muscleGroups }` ~~or `null`~~ *(changed in review)*, always present), `sets[]` and `createdAt` (ISO-8601 UTC). Each set has `id`, `reps`, `weight` and `unit` as submitted, plus `weightKg` and `volumeKg` (`reps × weightKg`), both rounded to 2 dp. Sets are in request order (FR1, FR2, FR6).
 2. An entry's `date` overrides the request-level `date` when present (FR3). The request-level `date` may be omitted only when every entry has its own `date`.
 3. **Given** invalid input, **when** the request is validated, **then** each of these returns `400 VALIDATION_ERROR` with one detail per offending field path: a non-UUID `userId`; a missing resolved date (request `date` omitted and some entry has no `date`); an explicit `null` date; an invalid calendar date (e.g. `2026-02-30`) or a timestamp without an offset; an invalid IANA `timezone`; a missing, empty or blank `exerciseName`; a missing or negative `weight`, or one with more than 3 decimals; `reps` that is missing, 0, negative or not an integer; a missing `unit`; an empty `sets` array; an empty `entries` array; an unknown property (FR35).
 4. An unregistered unit returns `400 UNSUPPORTED_UNIT` with the field path (e.g. `entries[1].sets[0].unit`) and the supported units in the issue. If the request has other errors too, the top-level code is `VALIDATION_ERROR` (FR34).
@@ -29,12 +29,12 @@ so that the whole session is stored correctly on my local workout day, or reject
 
 *Storage*
 
-10. **Given** `WorkoutEntryEntity` (`id` uuidv7, `userId` uuid, `exerciseName`, `exerciseKey`, `workoutDate date`, `performedAt timestamptz` nullable, `timezone` nullable, `createdAt timestamptz`) and `WorkoutSetEntity` (`id` uuidv7, `entryId` FK, `reps`, `weight numeric(10,3)`, `unit varchar`, `weightKg numeric(12,6)`) using the shared `NumericColumnTransformer`, **when** the migration is generated into `src/workout/migrations/` with a kebab-case name, **then** it creates `IDX_workout_entry_userId_workoutDate_id`, `IDX_workout_entry_userId_exerciseKey_workoutDate` and `IDX_workout_set_entryId`, has explicit PK/FK names, and has the CLAUDE.md post-generation edits.
-11. **Given** a set logged as `100 lb`, **when** it is stored, **then** `weight = 100` and `unit = 'lb'` are kept verbatim and `weightKg = 45.359237` (FR4, NFR11, NFR12). `exerciseKey = normalizeExerciseName(exerciseName)`.
+10. **Given** `WorkoutEntryEntity` (`id` uuidv7, `userId` uuid, `exerciseName`, ~~`exerciseKey`,~~ *(changed in review)* `exerciseName` is an FK to `exercise.normalizedName`, `workoutDate date`, `performedAt timestamptz` nullable, `timezone` nullable, `createdAt timestamptz`) and `WorkoutSetEntity` (`id` uuidv7, `entryId` FK, `reps`, `weight numeric(10,3)`, `unit varchar`, `weightKg numeric(12,6)`) using the shared `NumericColumnTransformer`, **when** the migration is generated into `src/workout/migrations/` with a kebab-case name, **then** it creates `IDX_workout_entry_userId_workoutDate_id`, ~~`IDX_workout_entry_userId_exerciseKey_workoutDate`~~ *(changed in review)* `IDX_workout_entry_userId_exerciseName_workoutDate`, `FK_workout_entry_exerciseName` and `IDX_workout_set_entryId`, has explicit PK/FK names, and has the CLAUDE.md post-generation edits.
+11. **Given** a set logged as `100 lb`, **when** it is stored, **then** `weight = 100` and `unit = 'lb'` are kept verbatim and `weightKg = 45.359237` (FR4, NFR11, NFR12). ~~`exerciseKey = normalizeExerciseName(exerciseName)`.~~ *(changed in review)* The stored `exerciseName = normalizeExerciseName(submitted exerciseName)`.
 
 *Metadata, atomicity and concurrency*
 
-12. **Given** an exercise name that matches catalog metadata case- and whitespace-insensitively (e.g. `" bench  press"`), **when** it is logged, **then** the response `exercise` has the catalog `name` and sorted muscle-group codes (FR8). An unknown name is stored and returned with `exercise: null` (FR7).
+12. **Given** an exercise name that matches catalog metadata ~~case- and whitespace-insensitively (e.g. `" bench  press"`)~~ *(changed in review)* after trimming and lower-casing (e.g. `" Bench PRESS "`), **when** it is logged, **then** the response `exercise` has the catalog `name` and sorted muscle-group codes (FR8). ~~An unknown name is stored and returned with `exercise: null` (FR7).~~ *(changed in review)* A name not in the catalog (e.g. `"Mystery Lift"`, or `"bench  press"` with a double space) returns `400 VALIDATION_ERROR` at `entries[i].exerciseName`, and nothing is stored (FR7).
 13. **Given** `WorkoutService.logWorkout`, which opens one `dataSource.transaction`, uses only `manager.withRepository`-bound repositories inside it, and has no HTTP types, SQL or `QueryBuilder` (NFR21), **when** any insert in the request fails, **then** no entry or set from that request is persisted (FR5, NFR9). An e2e test forces the failure.
 14. **Given** at least 10 parallel requests for the same user and exercise, **when** they all complete, **then** every submitted set is stored exactly once, with no lost or duplicated rows (FR9, NFR10). `workout-concurrency.e2e-spec.ts` verifies this.
 15. **Given** the Swagger document at `/api/docs`, **then** the endpoint documents the request and response schemas, the unit enum taken from the registry, and the `400`/`413` error envelope.
@@ -70,7 +70,7 @@ so that the whole session is stored correctly on my local workout day, or reject
 
 ### Scope boundaries (read first)
 
-- **Only `POST`.** No `GET` history, no `HistoryCursorService`, no `CURSOR_SECRET`, no `findByEntryIds`, no `displayWeight`/`displayUnit` (all Story 3.1). No PR code (4.1).
+- **Only `POST`.** No `GET` history, ~~no `HistoryCursorService`, no `CURSOR_SECRET`,~~ *(no longer exist: 3.1 uses page numbers)* no `findByEntryIds`, no `displayWeight`/`displayUnit` (all Story 3.1). No PR code (4.1).
 - **`WorkoutModule` exports nothing yet.** The architecture's `exports: [WorkoutSetRepository]` arrives with 4.1, which is its only consumer (CLAUDE.md: nothing speculative).
 - **The mapper does not inject `UnitConversionService` yet.** POST returns sets in their original unit only. 3.1 adds display conversion.
 - **No service logging.** The request log line already records the call. The architecture reserves `info` for the request log.
@@ -127,7 +127,7 @@ so that the whole session is stored correctly on my local workout day, or reject
 - `@IsOptional()` skips **both** `null` and `undefined`, so it can't reject an explicit `null` date. Use `@ValidateIf((dto) => dto.date !== undefined)` instead (see *Request DTOs*).
 - `DomainException` + `AllExceptionsFilter`: an unexpected `Error` becomes `500 INTERNAL_ERROR` with no internals in the body.
 - `ErrorResponseDto` (`src/shared/http/dto/error-response.dto.ts`) is already registered in Swagger `extraModels`; reference it with `@ApiBadRequestResponse({ type: ErrorResponseDto })` and `@ApiPayloadTooLargeResponse({ type: ErrorResponseDto })`.
-- `ExerciseService.resolveMetadata(keys: string[])` takes **already-normalized** keys and returns `Map<normalizedName, { name, muscleGroups }>` with codes sorted. Unknown keys are absent, so map them to `exercise: null`. It reads the DB on every call.
+- `ExerciseService.resolveMetadata(keys: string[])` takes **already-normalized** keys and returns `Map<normalizedName, { name, muscleGroups }>` with codes sorted. Unknown keys are absent, so ~~map them to `exercise: null`~~ *(changed in review)* `logWorkout` rejects them with `400` (the parameter is now `normalizedNames`). It reads the DB on every call.
 - `UnitConversionService.toKg(weight, unit)` throws a plain `Error` for an unknown unit. That can't happen after DTO validation. **No rounding** in services: `100 * 0.45359237` is `45.359237000000004`, and `numeric(12,6)` stores `45.359237`.
 - e2e: `--runInBand`, one Testcontainers Postgres for all suites, `TestHelper` (`initialize()`, `getService()`, `post(url)`, `close()`), `DatabaseTestHelper.truncateAll()` in `beforeEach`. Exercise metadata is **not** seeded in e2e: suites insert their own catalog rows (see `exercise.e2e-spec.ts`).
 
@@ -221,7 +221,7 @@ export class CreateWorkoutSetDto {
 - The date `ValidateIf` behavior was verified with a probe: `{ entries: [{}] }` → one detail on `date`; every entry dated with no request date → valid; `date: null` → rejected; an entry `date: null` → `entries[0].date`.
 - `IsTimeZone` exists in class-validator 0.14.1 (it calls `Intl.DateTimeFormat` with `timeZone` and catches the `RangeError`). That's native `Intl`.
 - `weight` `maxDecimalPlaces: 3` matches `numeric(10,3)`, so the stored value is exactly the submitted one (NFR12). `@Max` on `reps` and `weight` stops values that would overflow `integer` / `numeric(12,6)` and turn into a `500`. `weight ≤ 10000` keeps `weightKg` in range for any unit with a factor below 100. These two bounds are an assumption the author may change (see *Questions*).
-- Leave `exerciseName` verbatim. Don't add `@Transform(trim)`: AC 1 returns it as submitted, and `exerciseKey` does the normalization.
+- ~~Leave `exerciseName` verbatim. Don't add `@Transform(trim)`: AC 1 returns it as submitted, and `exerciseKey` does the normalization.~~ *(changed in review)* The service stores and returns `normalizeExerciseName(exerciseName)`; there is no `exerciseKey`.
 - `UserParamDto` (`src/shared/http/dto/user-param.dto.ts`): `@ApiProperty({ format: 'uuid' }) @IsUUID('all') userId!: string;`. It lives in `shared` because 3.1 and 4.1 reuse it.
 - Swagger: `@ApiProperty({ enum: [...SUPPORTED_UNIT_CODES] })` on `unit`. Spread it because the constant is `readonly`. This is the only place outside `src/unit` that imports the registry, and it reads it rather than hardcoding codes.
 
@@ -251,6 +251,8 @@ private formatDateInTimeZone(instant: Date, timezone: string): string {
 - The rule stays **private** in the service (architecture: "private date rule in `workout.service.ts`"; CLAUDE.md: single-caller helpers stay private). `workout.service.spec.ts` tests it through `logWorkout`.
 
 ### Entities
+
+*(changed in review)* The sketch below is the original plan. In the code, `exerciseKey` is gone: `exerciseName` holds the normalized name and has `@ManyToOne(() => ExerciseEntity)` with `@JoinColumn({ name: 'exerciseName', referencedColumnName: 'normalizedName', foreignKeyConstraintName: 'FK_workout_entry_exerciseName' })`, and the second index is `IDX_workout_entry_userId_exerciseName_workoutDate`.
 
 ```typescript
 // src/workout/entities/workout-entry.entity.ts
@@ -317,7 +319,7 @@ export class WorkoutSetEntity {
 ```
 
 - **Index direction:** the architecture writes `(userId, workoutDate DESC, id DESC)`. TypeORM 0.3.20's `@Index` has no per-column sort order, and a hand-edited `DESC` would break the drift check. A B-tree is scanned backward for `ORDER BY workoutDate DESC, id DESC`, so the ascending index serves the history query just as well. Keep it ascending and record this as a variance.
-- **No FK and no relation** from `workout_entry` to `exercise` (joined on `exerciseKey = normalizedName`, so mapping changes apply retroactively and unknown names still log).
+- ~~**No FK and no relation** from `workout_entry` to `exercise` (joined on `exerciseKey = normalizedName`, so mapping changes apply retroactively and unknown names still log).~~ *(changed in review)* FK `workout_entry.exerciseName` → `exercise.normalizedName`, no `ON DELETE`/`ON UPDATE` action: unknown names are rejected, and a catalog exercise with workouts cannot be deleted or have its `normalizedName` changed.
 - `unit` is `varchar`, never a PG enum (NFR19).
 - `createdAt`: `now()` is the transaction start, so all entries of one request share it. That's expected.
 - **Set order:** there is no position column. The POST response keeps request order from memory. PG 18 `uuidv7()` is monotonic within one session, so for 3.1, `ORDER BY id` inside an entry gives insertion order.
@@ -346,7 +348,7 @@ This is the only place a numeric string becomes a `number`. No `parseFloat` anyw
    - remove the `name = 'CreateWorkoutTables<ts>'` property;
    - add `const schema = process.env.WORKOUT_DB_SCHEMA || 'workout';` and replace every `"workout"."…"` with `${schema}."…"` in `up` **and** `down`, including the FK `REFERENCES` target and the `CREATE INDEX … ON` targets;
    - one clause or column per line (see the exercise migration for the house format).
-4. Check it contains `PK_workout_entry_id`, `PK_workout_set_id`, `FK_workout_set_entryId` (`ON DELETE CASCADE`), `IDX_workout_entry_userId_workoutDate_id`, `IDX_workout_entry_userId_exerciseKey_workoutDate`, `IDX_workout_set_entryId`, `DEFAULT uuidv7()`, `numeric(10,3)`, `numeric(12,6)`, `timestamptz`. Nothing may be auto-named (`PK_3f4…`, `IDX_<hash>`). If something is, fix the decorator and regenerate. Don't rename by hand.
+4. Check it contains `PK_workout_entry_id`, `PK_workout_set_id`, `FK_workout_set_entryId` (`ON DELETE CASCADE`), `IDX_workout_entry_userId_workoutDate_id`, ~~`IDX_workout_entry_userId_exerciseKey_workoutDate`~~ *(changed in review)* `IDX_workout_entry_userId_exerciseName_workoutDate`, `FK_workout_entry_exerciseName`, `IDX_workout_set_entryId`, `DEFAULT uuidv7()`, `numeric(10,3)`, `numeric(12,6)`, `timestamptz`. Nothing may be auto-named (`PK_3f4…`, `IDX_<hash>`). If something is, fix the decorator and regenerate. Don't rename by hand.
 5. `npm run migration:run`, then the drift check (T8) must report no changes.
 6. If you regenerate after the migration has already run locally, `typeorm migration:revert` first, delete the file, and rebuild `dist/` (`nest build` leaves stale migration files in `dist/`, which the glob would load).
 
@@ -368,6 +370,8 @@ export class WorkoutEntryRepository extends Repository<WorkoutEntryEntity> {
 - No `QueryBuilder` needed here. Repositories don't call each other or open transactions.
 
 ### Service
+
+*(changed in review)* The sketch below is the original plan. In the code, `logWorkout` first normalizes the names and calls `resolveMetadata` (unknown → `DomainException(VALIDATION_ERROR)`), then runs the transaction; `buildEntry` stores `exerciseName: normalizeExerciseName(entry.exerciseName)`, and the response uses the map from before the transaction.
 
 ```typescript
 // src/workout/services/workout.service.ts (behavior and layering sketch; Prettier formats it)
@@ -410,8 +414,8 @@ export class WorkoutService {
 ```
 
 - **Transaction rule:** inside the callback, use **only** the `withRepository`-bound instances. Calling `this.workoutEntryRepository` there would write outside the transaction.
-- `resolveMetadata` runs **after** the transaction: it's a read of catalog data and doesn't need to hold the transaction open. If it throws, the workout is already committed and the client gets a `500`. That's acceptable (a catalog read failing means the DB is down) and keeps the write path short.
-- `entry.date ?? params.date`: the DTO guarantees one of them is set. TypeScript still sees `string | undefined`, so type the parameter as `string` and use `as string`, or throw a plain `Error` (a programming error → `500`). Pick one, don't add a `DomainException`: the service assumes valid input.
+- ~~`resolveMetadata` runs **after** the transaction: it's a read of catalog data and doesn't need to hold the transaction open. If it throws, the workout is already committed and the client gets a `500`. That's acceptable (a catalog read failing means the DB is down) and keeps the write path short.~~ *(changed in review)* `resolveMetadata` runs **before** the transaction: unknown names throw `DomainException(VALIDATION_ERROR)` with one detail per `entries[i].exerciseName`, so they are a `400`, not an FK violation (`500`). The same map builds the response. If a catalog row is deleted between the check and the insert, the FK rejects it as a `500` (accepted).
+- `entry.date ?? params.date`: the DTO guarantees one of them is set. TypeScript still sees `string | undefined`, so type the parameter as `string` and use `as string`, or throw a plain `Error` (a programming error → `500`). Pick one, don't add a `DomainException`: the service assumes valid input. *(changed in review: the service does throw a `DomainException` for unknown exercises, which only the catalog can check.)*
 - `groupBy` uses an arrow iteratee (CLAUDE.md). Method order is caller-first: `logWorkout`, `buildEntry`, `buildSet`, `resolveWorkoutDate`, `formatDateInTimeZone`.
 - The service has no `process.env`, no SQL, no `manager.query`/`manager.find`, and no DTO or HTTP imports (NFR21). It takes `LogWorkoutParamsType`, a plain type that the DTO happens to match structurally.
 
@@ -528,12 +532,12 @@ Cases (assert on the rows passed to `insertMany`):
 - `2026-11-24T23:30:00Z` with `Asia/Ho_Chi_Minh` → `2026-11-25` (crosses midnight forward).
 - `2026-11-24` date-only → `workoutDate '2026-11-24'`, `performedAt null`.
 - The entry `date` overrides the request `date`.
-- `100 lb` → `weight 100`, `unit 'lb'`, `weightKg` ≈ `45.359237` (`toBeCloseTo(…, 6)`). `exerciseName ' Bench  PRESS'` → `exerciseKey 'bench press'`, `exerciseName` unchanged.
+- `100 lb` → `weight 100`, `unit 'lb'`, `weightKg` ≈ `45.359237` (`toBeCloseTo(…, 6)`). ~~`exerciseName ' Bench  PRESS'` → `exerciseKey 'bench press'`, `exerciseName` unchanged.~~ *(changed in review)* `exerciseName ' Bench PRESS '` → stored `'bench press'`. A new case: unknown names (`'Mystery Lift'`, `'bench  press'`) → `DomainException` with their field paths, and nothing is inserted.
 
 **e2e (`npm run test:e2e`, real Postgres)**
 
 `src/workout/tests/create-workout.e2e-spec.ts`. Follow `exercise.e2e-spec.ts`: `TestHelper.initialize()` in `beforeAll`, `truncateAll()` in `beforeEach`, `close()` in `afterAll`. Insert a catalog fixture (`muscle_group` `chest`, `triceps`; `exercise` `Bench Press` / `bench press` mapped to both) through `dataSource.getRepository(...)` in the tests that need it. Raw `dataSource.query` counts are fine in tests.
-- **Happy path:** two entries (`' bench  press'` in kg with 2 sets; `'Mystery Lift'` in lb with its own `date`) → `201`. Check request order, set order, `exercise: { name: 'Bench Press', muscleGroups: ['chest', 'triceps'] }`, `exercise: null`, `weightKg`/`volumeKg` 2-dp values (`100 lb` → `45.36`, `volumeKg` for 5 reps → `226.8`), the entry date override, `createdAt` ending in `Z`. Then check the DB: `weight = 100`, `unit = 'lb'`, `"weightKg" = 45.359237` (read via `query`, compare as a number).
+- **Happy path:** two entries ~~(`' bench  press'` in kg with 2 sets; `'Mystery Lift'` in lb with its own `date`)~~ *(changed in review)* (`' Bench PRESS '` in kg with 2 sets; `'Squat'` in lb with its own `date`; the catalog fixture is inserted in `beforeEach`) → `201`. Check request order, set order, `exercise: { name: 'Bench Press', muscleGroups: ['chest', 'triceps'] }`, ~~`exercise: null`~~ `exercise: { name: 'Squat', muscleGroups: ['quads'] }`, normalized `exerciseName`s, `weightKg`/`volumeKg` 2-dp values (`100 lb` → `45.36`, `volumeKg` for 5 reps → `226.8`), the entry date override, `createdAt` ending in `Z`. Then check the DB: `weight = 100`, `unit = 'lb'`, `"weightKg" = 45.359237` (read via `query`, compare as a number).
 - **Timestamp:** `date: '2026-11-25T01:00:00+07:00', timezone: 'America/Los_Angeles'` → response `date '2026-11-24'`, DB `performedAt` = `2026-11-24T18:00:00.000Z`.
 - **Validation (one request, several bad fields):** assert `400 VALIDATION_ERROR` and the exact detail `field`s, e.g. `entries[0].sets[0].reps` (0), `entries[0].sets[1].weight` (−1), `entries[1].exerciseName` (`'  '`), `entries[1].sets` (`[]`). Separate small cases: `entries: []`; a missing resolved date (`date`); `date: null`; `2026-02-30`; `2026-11-25T01:00:00` (no offset); `timezone: 'Mars/Base'`; non-UUID `userId`; a missing `unit` → `VALIDATION_ERROR` (the decorator-order guard); an unknown property → `VALIDATION_ERROR`.
 - **Unsupported unit:** only `entries[1].sets[0].unit = 'stn'` → `400 UNSUPPORTED_UNIT`, detail field `entries[1].sets[0].unit`, issue contains `Supported: kg, lb`. `'stn'` plus `reps: 0` → top-level `VALIDATION_ERROR`.
@@ -617,9 +621,10 @@ Claude Opus 5.5 (claude-opus-5-5)
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
-- Implemented `POST /api/v1/users/:userId/workouts` exactly as specified in Dev Notes: request limits as `@ArrayMaxSize` over fixed constants (reuses the factory's `arrayMaxSize` → 413 mapping, no factory change), `NumericColumnTransformer`, `UserParamDto`, both entities, generated migration, `insertMany` repositories, `WorkoutService.logWorkout` (one transaction, `withRepository`-bound repos only, private `Intl` date rule, metadata resolved after commit), DTOs, mapper (rounding only there), controller and `WorkoutModule` (no exports).
-- Migrations split per table at the author's request: `1796148513609-create-workout-entry-table.ts` (table + its two indexes), then `1796148521215-create-workout-set-table.ts` (table, `IDX_workout_set_entryId`, `FK_workout_set_entryId`). Both generated, not hand-written: the entry migration was generated with `WorkoutSetEntity` and the `sets` relation temporarily hidden, then the set migration after restoring them. Every PK/FK/IDX name is explicit (no hashes). Post-generation edits applied (no `name`, `schema` constant, one clause per line). Drift check after `migration:run`: "No changes in database schema were found".
-- `entry.date ?? params.date` is cast `as string` (DTO guarantees one is set); no `DomainException` in the service.
+- Implemented `POST /api/v1/users/:userId/workouts` exactly as specified in Dev Notes: request limits as `@ArrayMaxSize` over fixed constants (reuses the factory's `arrayMaxSize` → 413 mapping, no factory change), `NumericColumnTransformer`, `UserParamDto`, both entities, generated migration, `insertMany` repositories, `WorkoutService.logWorkout` (one transaction, `withRepository`-bound repos only, private `Intl` date rule, metadata resolved ~~after commit~~ before the transaction to reject unknown exercises), DTOs, mapper (rounding only there), controller and `WorkoutModule` (no exports).
+- Migrations split per table at the author's request, then regenerated for the exercise FK: `1796162486962-create-workout-entry-table.ts` (table, its two indexes, `FK_workout_entry_exerciseName`), then `1796162493012-create-workout-set-table.ts` (table, `IDX_workout_set_entryId`, `FK_workout_set_entryId`). Both generated, not hand-written: the entry migration was generated with `WorkoutSetEntity` and the `sets` relation temporarily hidden, then the set migration after restoring them. Every PK/FK/IDX name is explicit (no hashes). Post-generation edits applied (no `name`, `schema` constant, one clause per line). Drift check after `migration:run`: "No changes in database schema were found".
+- `entry.date ?? params.date` is cast `as string` (DTO guarantees one is set). The only `DomainException` in the service is the unknown-exercise check.
+- Exercise FK (author decision in review, rejecting the earlier no-FK recommendation): `normalizeExerciseName` is trim + lower-case only; `workout_entry.exerciseKey` removed; `exerciseName` stores the normalized name with `FK_workout_entry_exerciseName` → `exercise.normalizedName`; `logWorkout` checks the catalog before the transaction (unknown → `400 VALIDATION_ERROR` at `entries[i].exerciseName`); response `exercise` is never `null`. Both workout migrations regenerated (unpushed), drift check clean. Tests: catalog fixture in `beforeEach`, new unit and e2e cases for unknown names (`Mystery Lift`, `bench  press`).
 - Rows are built with `this.workout…Repository.create(...)` outside the bound repos: `create` only instantiates the entity and does not write, so all writes still go through the transaction-bound instances.
 - Tests: `workout.service.spec.ts` (6 cases: midnight boundaries with and without timezone, forward crossing, calendar date, entry override, lb conversion and key normalization); `create-workout.e2e-spec.ts` (happy path + DB check, timestamp/timezone, multi-field 400, 9 single-field 400 cases including the missing-unit decorator-order guard, UNSUPPORTED_UNIT alone and mixed, two 413 cases, zero rows after every rejection, forced set-insert failure rollback); `workout-concurrency.e2e-spec.ts` (10 parallel requests → 10 entries, 30 distinct sets, identical (reps, weight) multiset).
 - Verification: `npm run build`, `lint`, `typecheck` clean; `npm test` 31 unit + 22 e2e passing; `'kg'|'lb'` literal grep outside tests prints nothing; Swagger shows request/response schemas, unit enum `kg, lb` from the registry, and 400/413 `ErrorResponseDto`; manual curl (`nest start` on PORT=3001, since the Docker API holds 3000) returned 201 with `date 2026-11-24`, `weightKg 45.36`, `volumeKg 226.8`.
@@ -637,8 +642,8 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `src/workout/constants/workout.constant.ts` (new)
 - `src/workout/entities/workout-entry.entity.ts` (new)
 - `src/workout/entities/workout-set.entity.ts` (new)
-- `src/workout/migrations/1796148513609-create-workout-entry-table.ts` (new)
-- `src/workout/migrations/1796148521215-create-workout-set-table.ts` (new)
+- `src/workout/migrations/1796162486962-create-workout-entry-table.ts` (new)
+- `src/workout/migrations/1796162493012-create-workout-set-table.ts` (new)
 - `src/workout/repositories/workout-entry.repository.ts` (new)
 - `src/workout/repositories/workout-set.repository.ts` (new)
 - `src/workout/services/workout.service.ts` (new)
@@ -659,9 +664,17 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `_bmad-output/implementation-artifacts/sprint-status.yaml`
 - `_bmad-output/planning-artifacts/architecture.md`
 - `_bmad-output/planning-artifacts/epics.md`
+- `src/exercise/helpers/exercise-name.helper.ts`
+- `src/exercise/tests/exercise-name.helper.spec.ts`
+- `src/exercise/services/exercise.service.ts`
+- `_bmad-output/planning-artifacts/prd.md`
+- `_bmad-output/implementation-artifacts/2-1-unit-registry-and-configurable-exercise-metadata.md`
+- `AI_WORKFLOW.md`
 
 ## Change Log
 
 - 2026-12-02: Implemented Story 2.2: atomic `POST /users/:userId/workouts` with env-driven request limits, workout entry/set tables and migration, timezone-aware date rule, unit tests and e2e (validation, 413, rollback, concurrency). Status → review.
 - 2026-12-02: Split the workout migration into `create-workout-entry-table` and `create-workout-set-table` (both regenerated; drift check clean).
 - 2026-12-02: Request limits changed from env variables to fixed constants (`@ArrayMaxSize`); removed `ArrayMaxSizeFromEnv` and the two env variables; e2e `BODY_LIMIT` 8kb; architecture/epics updated.
+- 2026-12-02: Exercise identity changed (author decision): `workout_entry.exerciseName` stores the normalized name (trim + lower-case) with an FK to `exercise.normalizedName`; `exerciseKey` removed; unknown exercises rejected with `400`; response `exercise` always present. Migrations regenerated; ACs 1, 10, 11, 12 and Dev Notes marked *(changed in review)*; PRD FR7/FR8, architecture, epics and the 2-1 story updated.
+- 2026-12-02: Story 3.1 dropped cursor pagination: `HistoryCursorService`/`CURSOR_SECRET` mention struck through.

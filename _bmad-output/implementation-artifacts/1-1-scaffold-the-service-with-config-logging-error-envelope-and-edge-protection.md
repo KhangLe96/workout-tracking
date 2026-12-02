@@ -32,7 +32,7 @@ so that every later story builds on one consistent, observable, protected founda
 
 **Error envelope**
 
-12. There is an `ErrorCodeEnum` (`VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `INVALID_CURSOR`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`), a `DomainException(code, message, details?)` and a global `AllExceptionsFilter`. Every error body is `{ error: { code, message, details, requestId } }`, where `details` is `[]` when empty, each detail is `{ field, issue, code }`, and `requestId` equals the `x-request-id` response header (FR39).
+12. There is an `ErrorCodeEnum` (`VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, ~~`INVALID_CURSOR`,~~ `NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `RATE_LIMITED`, `CORS_ORIGIN_NOT_ALLOWED`, `INTERNAL_ERROR`) *(`INVALID_CURSOR` removed in Story 3.1: history uses page numbers)*, a `DomainException(code, message, details?)` and a global `AllExceptionsFilter`. Every error body is `{ error: { code, message, details, requestId } }`, where `details` is `[]` when empty, each detail is `{ field, issue, code }`, and `requestId` equals the `x-request-id` response header (FR39).
 13. Non-domain errors are mapped as follows:
     - `400` (including malformed JSON) → `VALIDATION_ERROR`
     - unknown route → `404 NOT_FOUND`
@@ -94,7 +94,7 @@ so that every later story builds on one consistent, observable, protected founda
 ### Scope boundaries (read first)
 
 - **There is no database in this story.** Do not add TypeORM, `pg`, `@nestjs/terminus`, Testcontainers, the `/health` controller, Docker or CI. Those belong to Stories 1.2 and 1.3. `npm run test:e2e` must pass **without Docker**.
-- **Env vars in this story:** only those 1.1 uses, which are `NODE_ENV`, `PORT`, `LOG_LEVEL`, `BODY_LIMIT`, `THROTTLE_TTL`, `THROTTLE_LIMIT` and `WHITELIST_DOMAINS`. Later stories add `DB_*` and `WORKOUT_DB_SCHEMA` (1.2), `MAX_ENTRIES_PER_REQUEST` and `MAX_SETS_PER_ENTRY` (2.2), and `CURSOR_SECRET` (3.1). This follows the CLAUDE.md rule "nothing speculative".
+- **Env vars in this story:** only those 1.1 uses, which are `NODE_ENV`, `PORT`, `LOG_LEVEL`, `BODY_LIMIT`, `THROTTLE_TTL`, `THROTTLE_LIMIT` and `WHITELIST_DOMAINS`. Later stories add `DB_*` and `WORKOUT_DB_SCHEMA` (1.2), `MAX_ENTRIES_PER_REQUEST` and `MAX_SETS_PER_ENTRY` (2.2), ~~and `CURSOR_SECRET` (3.1)~~ *(dropped in 3.1: no cursors)*. This follows the CLAUDE.md rule "nothing speculative".
 - **No feature modules and no unit registry.** `UNSUPPORTED_UNIT` exists only in the enum. The validation factory must not import anything unit-specific (see the *Validation exception factory* section below).
 - The only routes are Swagger (`/api/docs`) and test-only probe routes. A 404 for everything else is expected.
 
@@ -256,7 +256,7 @@ export function validate(config: Record<string, unknown>): EnvironmentVariablesV
   - `const requestId = resolveRequestId(req.header('x-request-id'))`. This reuses the incoming value only if it is non-empty and ≤ 128 chars; otherwise it uses `randomUUID()` from `node:crypto`.
   - `res.locals.requestId = requestId`, then `res.setHeader('x-request-id', requestId)`.
   - `const start = process.hrtime.bigint()`.
-  - `res.on('finish', () => logger.log({ message: 'request completed', requestId, method: req.method, path: req.path, statusCode: res.statusCode, durationMs, userId }))`. Use `path`, never `originalUrl`/query, because cursors live in the query. Omit `userId` when it is undefined (`omitBy(..., isNil)`).
+  - `res.on('finish', () => logger.log({ message: 'request completed', requestId, method: req.method, path: req.path, statusCode: res.statusCode, durationMs, userId }))`. Use `path`, never `originalUrl`/query, because the query can carry user-supplied values. Omit `userId` when it is undefined (`omitBy(..., isNil)`).
   - `next()`.
 - **`extractUserId(req)`** returns `req.params?.userId ?? req.originalUrl.match(/\/users\/([0-9a-f-]{36})(?:\/|\?|$)/i)?.[1]`. Express may have cleared `req.params` by the time `finish` fires, which is why the fallback is mandatory.
 - **What is never logged:** `req.body`, `req.headers`, cookies or the query string.
@@ -267,7 +267,7 @@ export function validate(config: Record<string, unknown>): EnvironmentVariablesV
 
 | Codes | HTTP status |
 |---|---|
-| `VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE`, `INVALID_CURSOR` | 400 |
+| `VALIDATION_ERROR`, `UNSUPPORTED_UNIT`, `INVALID_DATE_RANGE` ~~, `INVALID_CURSOR`~~ | 400 |
 | `CORS_ORIGIN_NOT_ALLOWED` | 403 |
 | `NOT_FOUND` | 404 |
 | `PAYLOAD_TOO_LARGE` | 413 |
@@ -462,3 +462,4 @@ Followed T1→T9 in order with red→green per task: package/tooling → env con
 
 - 2026-11-30: Implemented Story 1.1. The service is scaffolded from be-test (NestJS 10, strict TS), with validated env config, a winston JSON logger with request IDs, a single error envelope, a throttler, a CORS whitelist and Swagger at `/api/docs`. Added 39 unit tests and 14 e2e tests. Status is now review.
 - 2026-12-01: Author review. Renamed the env class to `EnvironmentVariablesValidation` in `src/shared/validations/` (folder renamed from `validation/`). Removed the env, filter, factory and request-logger unit specs, the error-envelope e2e spec and their mocks. Kept the e2e harness; `test:e2e` runs with `--passWithNoTests`. Now 6 unit tests, 0 e2e.
+- 2026-12-02: Story 3.1 switched history to page-number pagination: `INVALID_CURSOR` and `CURSOR_SECRET` mentions struck through.

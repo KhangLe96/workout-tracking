@@ -22,7 +22,7 @@ so that I can add a unit or change a mapping without touching business logic.
 
 *Exercise metadata*
 
-6. **Given** `normalizeExerciseName()` in `src/exercise/helpers/exercise-name.helper.ts`, **when** it normalizes `"  Bench   PRESS "`, **then** it returns `"bench press"` (lowercase, trimmed, internal whitespace collapsed). The helper is unit-tested (FR8).
+6. **Given** `normalizeExerciseName()` in `src/exercise/helpers/exercise-name.helper.ts`, **when** it normalizes ~~`"  Bench   PRESS "`, **then** it returns `"bench press"` (lowercase, trimmed, internal whitespace collapsed)~~ *(changed in 2-2 review)* `"  Bench PRESS "`, **then** it returns `"bench press"` (lowercase, trimmed; inner whitespace kept, so `"bench  press"` stays distinct). The helper is unit-tested (FR8).
 7. **Given** `ExerciseEntity` (`id`, `name`, `normalizedName` with `UQ_exercise_normalizedName`), `MuscleGroupEntity` (`id`, `code` with `UQ_muscle_group_code`) and `ExerciseMuscleGroupEntity` (`exerciseId`, `muscleGroupId`, with FKs to both tables), **when** the migration is generated into `src/exercise/migrations/` with a kebab-case file name (`<ts>-create-exercise-and-muscle-group-tables.ts`), **then** it has the CLAUDE.md post-generation edits (no `name` property, a `schema` constant from `WORKOUT_DB_SCHEMA`, one clause per line) and explicit constraint names.
 8. The e2e harness asserts that the migration ran on boot.
 9. **Given** `src/scripts/data/muscle-groups.json` (lowercase snake_case codes) and `src/scripts/data/exercises.json`, where each exercise has a `name` and one or more muscle-group codes (FR32, FR33), **when** `npm run seed:exercises` runs against an empty catalog (`seedExercises` in `src/scripts/seed-exercises.ts`, one transaction), **then** every muscle group, exercise and mapping is stored. When `muscle_group` or `exercise` already has rows, the seed changes nothing and logs that it was skipped, so the database stays the source of truth for a future admin API or UI. All seeding code and data live in `src/scripts/`, so seeding can be removed without touching the exercise module.
@@ -256,7 +256,7 @@ export class ExerciseMuscleGroupEntity {
 - **UUID v7 PK:** use `@PrimaryColumn` with `default: () => 'uuidv7()'` (native in PG 18), **not** `@PrimaryGeneratedColumn('uuid')`. The latter emits `uuid_generate_v4()` and may try to create the `uuid-ossp` extension. TypeORM still returns the generated `id` after insert, because `getInsertionReturningColumns()` includes every column with a `default`.
 - **Composite PK `(exerciseId, muscleGroup)`** blocks duplicate pairs at the DB level and needs no surrogate id. Both `@PrimaryColumn`s must share the same `primaryKeyConstraintName`.
 - An FK is generated only from a relation, which is why `@ManyToOne` + `@JoinColumn` exist. `ON DELETE CASCADE` keeps the data consistent if an exercise row is ever removed manually.
-- There is **no FK between `workout_entry` and `exercise`** (architecture: joined on `exerciseKey = normalizedName`, so mapping changes apply retroactively and unknown exercises still log). Don't add a relation to any workout entity.
+- ~~There is **no FK between `workout_entry` and `exercise`** (architecture: joined on `exerciseKey = normalizedName`, so mapping changes apply retroactively and unknown exercises still log). Don't add a relation to any workout entity.~~ *(changed in 2-2 review)* `workout_entry.exerciseName` (the normalized name) is an FK to `exercise.normalizedName`, so unknown exercises are rejected (FR7) and a catalog exercise with workouts cannot be deleted.
 - `strict: true` with no `strictPropertyInitialization` opt-out means entity fields need `!`.
 - No `createdAt`/`updatedAt` columns: they are not in the spec.
 - There is no muscle-group index yet. The table is tiny. Story 3.1 decides whether the history filter needs one.
@@ -405,7 +405,7 @@ This sketch shows behavior and layering. Format it with Prettier (120 cols) and 
 
 - **Transaction rule:** inside the callback, use only the `withRepository`-bound instances. Calling `this.exerciseRepository` there would write outside the transaction.
 - The `for..of` loop does sequential `await`s, which CLAUDE.md allows for side-effecting iteration.
-- `resolveMetadata` takes **already-normalized keys**, because callers (2.2, 3.1) hold `exerciseKey`. It returns a `Map` keyed by `normalizedName`. Unknown keys are simply absent, and the caller maps them to `exercise: null` (FR7). Sorting muscle groups makes the response order deterministic.
+- `resolveMetadata` takes **already-normalized names** ~~, because callers (2.2, 3.1) hold `exerciseKey`~~ *(changed in 2-2 review: the parameter is `normalizedNames`; callers hold the normalized `exerciseName`)*. It returns a `Map` keyed by `normalizedName`. Unknown names are simply absent ~~, and the caller maps them to `exercise: null` (FR7)~~ *(changed in 2-2 review: `WorkoutService.logWorkout` rejects them with `400`)*. Sorting muscle groups makes the response order deterministic.
 - `isEmpty` guards `In([])`, which saves a query for an empty input. lodash `uniq`, `sortBy` and `isEmpty` follow CLAUDE.md's prefer-lodash rule.
 - Exercises removed from `exercises.json` are **not** deleted from the DB. Nothing requires it, and deleting would cascade their mappings away from already-logged history. Mention this in Completion Notes as a known behavior.
 - `ExerciseService` has no `process.env`, no SQL and no HTTP types (NFR21).
@@ -491,7 +491,7 @@ bootstrap();
   });
   ```
   Then assert `toKg(1, 'stone')` ≈ `6.35029318`, a stone round-trip, `isSupported('stone')`, and that `@IsSupportedUnit()` accepts `stone` and lists `kg, lb, stone` in the message for a bad value. The service and validator are imported unchanged, which proves that the registry is the only edit point. `moduleNameMapper` applies to `jest.mock` paths.
-- `src/exercise/tests/exercise-name.helper.spec.ts`: `"  Bench   PRESS "` → `"bench press"`. Tabs and newlines collapse to a single space. An already-normalized value is unchanged.
+- `src/exercise/tests/exercise-name.helper.spec.ts`: ~~`"  Bench   PRESS "` → `"bench press"`. Tabs and newlines collapse to a single space.~~ *(changed in 2-2 review)* `"  Bench PRESS "` → `"bench press"`; `"Bench  Press"` → `"bench  press"` (inner whitespace kept). An already-normalized value is unchanged.
 
 **e2e (`npm run test:e2e`, real Postgres): `src/exercise/tests/exercise.e2e-spec.ts`**
 
@@ -634,3 +634,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 - 2026-12-01: Moved the seed data to `src/scripts/data/` and replaced `readFileSync` with direct JSON imports (author request). The author removed `src/scripts/tests/seed-exercises.e2e-spec.ts`, so the seed is now verified manually: seeding an empty temporary DB from the built script gave 14 / 32 / 70 rows, and re-runs skip.
 - 2026-12-02: Added the `UQ_muscle_group_code` unique constraint on `muscle_group.code` and regenerated the single migration (`1796144632375-create-exercise-and-muscle-group-tables.ts`) so the constraint keeps its explicit name.
 - 2026-12-02: Updated the related docs to the reviewed design (author request): this story's ACs, Tasks, Files table and Dev Notes (*changed/removed in review* markers), `architecture.md`, `epics.md`, `prd.md`, `AI_WORKFLOW.md` (story 2-1 review example) and `CLAUDE.md` (kebab-case migration file names).
+- 2026-12-02: Exercise identity changed during the 2-2 review (author decision): `normalizeExerciseName` is trim + lower-case only (no whitespace collapse), `ExerciseService.resolveMetadata` takes `normalizedNames`, and `workout_entry.exerciseName` is now an FK to `exercise.normalizedName` (unknown exercises rejected). AC 6 and Dev Notes marked *(changed in 2-2 review)*.

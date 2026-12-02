@@ -177,7 +177,7 @@ Not built in this release; documented in README "what I would change at scale":
 - **Rising action:** He filters history by muscle group `shoulders` and date range, then narrows with a partial name `press` to catch "overhead press", "dumbbell shoulder press", "push press". He requests results in lb, since Tuấn thinks in pounds.
 - **Climax:** Results return in well under a second, paginated, converted to lb, newest first. He pages through 6 weeks without the response slowing on later pages.
 - **Resolution:** Minh spots a volume spike in week 4 and deloads Tuấn's pressing.
-- **What could go wrong:** An exercise has no muscle-group mapping → excluded from muscle-group filter results but still visible in unfiltered history. Date range has no entries → empty list with a message. Invalid date range (from > to) or invalid unit → 400 with structured error.
+- **What could go wrong:** An exercise has no muscle-group mapping → excluded from muscle-group filter results but still visible in unfiltered history. Date range has no entries → empty list with `total: 0`. Invalid date range (from > to) or invalid unit → 400 with structured error.
 
 **Reveals:** history endpoint with combinable filters (partial name, date range, muscle group), unit param, pagination stable under large datasets, configurable exercise → muscle-group mapping, indexing for 50k+ entries/user.
 
@@ -226,7 +226,7 @@ Not built in this release; documented in README "what I would change at scale":
 | Timezone strategy (UTC storage, calendar-date semantics) | 1, 3 |
 | Workout history: partial name, date range, muscle group filters; unit on read; pagination | 3 |
 | Personal records: max weight, max volume, Epley e1RM, dates, tie-break, time-range comparison | 2 |
-| Empty-result handling with message (not error) | 2, 3 |
+| Empty-result handling, not an error (PRs: with a message) | 2, 3 |
 | Performance at 50k+ entries/user (indexing, efficient aggregation) | 2, 3, 6 |
 | Concurrency-safe writes | 1 |
 | Unit conversion registry (extensible, e.g., stone) | 5 |
@@ -246,7 +246,7 @@ Stateless JSON-over-HTTP REST API built with NestJS on PostgreSQL. No UI. Consum
 - **Layering:** controllers (HTTP + validation) → services (business rules: normalization, PR logic) → repositories (persistence). Business logic has no HTTP or SQL concerns.
 - **Normalize on write, aggregate in DB, convert on read:** every set persists original `weight` + `unit` and `weightKg`; history and PR queries operate on `weightKg`; output conversion happens at the response boundary.
 - **Unit conversion abstraction:** a registry of supported units (code → factor to kg), injected via DI. Validation, conversion, and API docs derive the allowed unit list from the registry.
-- **Exercise metadata:** exercise → muscle-group mapping stored as data in database tables, not in code. Seed data files fill an empty catalog on a fresh install; after that the database is the source of truth, so the catalog can later be managed through an admin API/UI. Exercise names in log requests are free text; matching to metadata is case-insensitive on a normalized name.
+- **Exercise metadata:** exercise → muscle-group mapping stored as data in database tables, not in code. Seed data files fill an empty catalog on a fresh install; after that the database is the source of truth, so the catalog can later be managed through an admin API/UI. Exercise names in log requests must name a catalog exercise: they are trimmed and lower-cased, then must match the exercise's normalized name, which workout entries reference with a foreign key.
 - **Data storage decisions** (schema, indexes, concurrency mechanism, timezone storage) are deferred to the Architecture document; this PRD defines the required behavior.
 
 ### Endpoint Specifications
@@ -277,8 +277,8 @@ Base path: `/api/v1`. All requests/responses `application/json`.
 - Atomic: all entries persist or none do.
 
 **`GET /users/{userId}/workouts`** — query params:
-`exercise` (partial, case-insensitive), `from`, `to` (inclusive dates), `muscleGroup`, `unit` (response unit; default: original unit per set), `limit` (default 20, max 100), `cursor`.
-- Returns `200` with `{ data: [...], pagination: { nextCursor, limit, hasMore }, meta: { unit, message? } }`.
+`exercise` (partial, case-insensitive), `from`, `to` (inclusive dates), `muscleGroup`, `unit` (response unit; default: original unit per set), `page` (1-based, default 1), `limit` (default 20, max 100).
+- Returns `200` with `{ data: [...], pagination: { page, limit, total, totalPages, hasMore } }`. No `meta`: each set carries its `displayUnit`, and `total: 0` means nothing matched.
 - Ordering: newest first, deterministic tie-break on id.
 
 **`GET /users/{userId}/personal-records`** — query params:
@@ -293,7 +293,7 @@ None (per brief). `userId` is a path parameter, validated for format only. Docum
 
 - **Set (input):** `reps` integer ≥ 1; `weight` number ≥ 0 (0 allowed for bodyweight); `unit` ∈ registry codes.
 - **Set (output):** input fields + `weightKg`, `volumeKg` (reps × weightKg), and when `unit` is requested, `displayWeight` + `displayUnit`.
-- **Entry:** `id`, `userId`, `date`, `exerciseName` (as provided), `exercise` (resolved metadata incl. `muscleGroups`, nullable), `sets[]`, `createdAt`.
+- **Entry:** `id`, `userId`, `date`, `exerciseName` (normalized: trimmed, lower-cased), `exercise` (resolved metadata incl. `muscleGroups`, always present), `sets[]`, `createdAt`.
 - **PR record:** `{ value, unit, reps, weight, date, entryId }`.
 - Numeric precision: stored kg to at least 3 decimal places; responses rounded to 2 decimal places.
 
@@ -309,14 +309,13 @@ Single error envelope for all non-2xx responses:
 | 400 | `VALIDATION_ERROR` | Missing/malformed fields, negative values, empty `sets`/`entries`, bad dates |
 | 400 | `UNSUPPORTED_UNIT` | Unit not in registry (input or `unit` query param) |
 | 400 | `INVALID_DATE_RANGE` | `from` > `to`, unparseable dates |
-| 400 | `INVALID_CURSOR` | Tampered or expired cursor |
 | 403 | `CORS_ORIGIN_NOT_ALLOWED` | Browser request from an origin not in the configured whitelist |
 | 404 | `NOT_FOUND` | Unknown route |
 | 413 | `PAYLOAD_TOO_LARGE` | Bulk request exceeds limits |
 | 429 | `RATE_LIMITED` | Client exceeded the configured request rate |
 | 500 | `INTERNAL_ERROR` | Unhandled errors (no stack traces leaked) |
 
-Empty results are `200` with an empty `data` array and a `meta.message`, never 404.
+Empty results are `200`, never 404: history returns an empty `data` array with `total: 0`; PRs return `null` records with a `meta.message`.
 
 ### Rate Limits
 
@@ -396,8 +395,8 @@ URI versioning (`/api/v1`). Additive changes stay in v1; breaking changes requir
 - FR4: System stores each set's original weight and unit exactly as submitted, alongside a weight normalized to kilograms.
 - FR5: System persists a bulk request atomically — either all entries in the request are stored or none are.
 - FR6: API consumer receives the stored entries in the response, including identifiers, original values, and normalized values.
-- FR7: System accepts logged exercise names that are not present in exercise metadata, storing them without muscle-group association.
-- FR8: System associates a logged entry with known exercise metadata by case- and whitespace-insensitive name matching.
+- FR7: System rejects logged exercise names that are not present in the exercise catalog with a field-level validation error, so every stored entry references a catalog exercise.
+- FR8: System associates a logged entry with exercise metadata by trimmed, case-insensitive name matching (inner whitespace is significant).
 - FR9: System correctly stores entries when the same user logs the same exercise concurrently, without losing or corrupting any submitted set.
 
 ### Workout History
@@ -408,9 +407,9 @@ URI versioning (`/api/v1`). Additive changes stay in v1; breaking changes requir
 - FR13: API consumer can filter workout history by muscle group, returning only entries whose exercise is mapped to that muscle group.
 - FR14: API consumer can combine exercise-name, date-range, and muscle-group filters in one request.
 - FR15: API consumer can request that all weights in the response be expressed in a specified supported unit; when none is specified, each set is returned in its original unit.
-- FR16: API consumer can page through workout history using a continuation token, with a configurable page size up to a defined maximum.
+- FR16: API consumer can page through workout history by page number, with a configurable page size up to a defined maximum, and sees the total number of matching entries.
 - FR17: System returns workout history in a stable, deterministic order (most recent first).
-- FR18: System returns an empty result with an explanatory message — not an error — when no entries match the filters.
+- FR18: System returns an empty result (`200`, `data: []`, `total: 0`) — not an error — when no entries match the filters.
 
 ### Personal Records
 
@@ -439,7 +438,7 @@ URI versioning (`/api/v1`). Additive changes stay in v1; breaking changes requir
 - FR35: System rejects requests with missing or malformed fields — including null or invalid dates, negative weight, non-positive or non-integer reps, empty sets arrays, and empty entries arrays — identifying each offending field.
 - FR36: System rejects date ranges where the start is after the end.
 - FR37: System rejects bulk requests that exceed defined size limits (entries per request, sets per entry).
-- FR38: System rejects invalid or tampered pagination tokens.
+- FR38: System rejects out-of-range pagination parameters (page number or page size).
 - FR39: System returns all errors in a single consistent structure containing a machine-readable code, a human-readable message, per-field details where applicable, and a request identifier.
 - FR40: System never exposes internal error details (e.g., stack traces, SQL) in error responses.
 
@@ -482,7 +481,7 @@ Measured on the reference environment: `docker compose` on a developer laptop (�
 ### Scalability (Data Volume)
 
 - NFR7: The system supports ≥ 50,000 entries per user and ≥ 1,000,000 total entries without schema or query changes while meeting NFR1–NFR3.
-- NFR8: The API is stateless; multiple instances can run behind a load balancer without shared in-process state. Pagination tokens remain valid across instances.
+- NFR8: The API is stateless; multiple instances can run behind a load balancer without shared in-process state. Pagination holds no server-side state, so any instance can serve any page.
 
 ### Reliability & Data Integrity
 
