@@ -608,7 +608,7 @@ So that I have objective evidence of whether the program is working.
 **When** the user has entries for the exercise
 **Then** the response is `200 { data: { current: { range: { from, to }, records }, comparison? }, meta: { unit, message? } }`, where `records` has `maxWeight`, `maxVolume` and `bestEstimated1RM`, each `{ value, unit, reps, weight, date, entryId }` or `null` (FR19, FR23)
 **And** `exercise` is matched exactly after `normalizeExerciseName()` against `exerciseName`, so `" Bench PRESS "` finds "Bench Press"; a missing `exercise` returns `400 VALIDATION_ERROR`
-**And** `PersonalRecordModule` imports `WorkoutModule` (for the exported `WorkoutSetRepository`), `UnitModule` and `ExerciseModule`, with no circular imports
+**And** `PersonalRecordModule` imports `WorkoutModule` (for the exported `WorkoutSetRepository`) and `UnitModule`, with no circular imports
 
 *Calculation*
 

@@ -627,7 +627,7 @@ workout-logging/
     │       └── workout-concurrency.e2e-spec.ts      # ≥10 parallel same user+exercise
     │
     ├── personal-record/
-    │   ├── personal-record.module.ts                # imports Workout, Unit, Exercise
+    │   ├── personal-record.module.ts                # imports Workout, Unit
     │   ├── http/
     │   │   ├── controllers/
     │   │   │   └── personal-record.controller.ts    # GET /users/:userId/personal-records
@@ -673,7 +673,7 @@ workout-logging/
 WorkoutModule ──► UnitModule
       │       └─► ExerciseModule
       ▲
-PersonalRecordModule ──► UnitModule, ExerciseModule
+PersonalRecordModule ──► UnitModule
 HealthModule (Terminus) — independent
 shared/ — imported by everyone; imports no feature module (entities and migrations are discovered by glob)
 ```
